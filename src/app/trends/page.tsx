@@ -1,45 +1,93 @@
 "use client";
 
 import {
-  ArrowDownWideNarrow,
-  ArrowUpNarrowWide,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
-  LayoutGrid,
-  List,
   Search,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/arc/button/button";
+import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
+import { Select } from "@/components/arc/select/select";
 import { DATA_CHANGED_EVENT } from "@/components/AppShell";
 import {
-  LifecycleBadge,
-  OriginMixPills,
-  QualityFlagPills,
-  ScoreBar,
-} from "@/components/Badges";
+  LifecycleIndicator,
+  MetricDelta,
+  OriginCompactTag,
+  PlatformCoverage,
+  QualityNotes,
+  ScoreMeter,
+} from "@/components/Indicators";
 import { Sparkline } from "@/components/Sparkline";
-import { EmptyState, ErrorBanner, LoadingPanel } from "@/components/States";
-import { formatSignedPct, formatSignedPts, platformLabel } from "@/lib/format";
+import { EmptyState, ErrorBanner, LoadingRows } from "@/components/States";
+import { formatCompact, formatScore, platformLabel } from "@/lib/format";
 import type { TopicSummary } from "@/lib/types";
 
-const LIFECYCLES = ["all", "Accelerating", "Emerging", "Established", "Declining"] as const;
+type SortKey =
+  | "score"
+  | "growth"
+  | "acceleration"
+  | "engagement"
+  | "confidence"
+  | "novelty"
+  | "mentions";
+
+function SortHeader({
+  label,
+  column,
+  activeSort,
+  dir,
+  onSort,
+  align = "right",
+}: {
+  label: string;
+  column: SortKey;
+  activeSort: SortKey;
+  dir: "asc" | "desc";
+  onSort: (col: SortKey) => void;
+  align?: "left" | "right";
+}) {
+  const isActive = activeSort === column;
+  const Icon = !isActive ? ArrowUpDown : dir === "desc" ? ArrowDown : ArrowUp;
+  return (
+    <th
+      scope="col"
+      aria-sort={isActive ? (dir === "desc" ? "descending" : "ascending") : "none"}
+      className={`py-2.5 pr-4 font-medium ${align === "right" ? "text-right" : "text-left"}`}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        className={`inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium transition-colors ${
+          isActive ? "text-ink" : "text-ink-muted hover:text-ink-secondary"
+        }`}
+      >
+        <span>{label}</span>
+        <Icon className="h-3 w-3 shrink-0 opacity-75" strokeWidth={1.6} aria-hidden="true" />
+      </button>
+    </th>
+  );
+}
 
 export default function TrendDiscoveryPage() {
   const [q, setQ] = useState("");
-  const [lifecycle, setLifecycle] = useState<string>("all");
-  const [platform, setPlatform] = useState<string>("all");
-  const [origin, setOrigin] = useState<string>("all");
-  const [sort, setSort] = useState<string>("score");
+  const [lifecycle, setLifecycle] = useState("all");
+  const [platform, setPlatform] = useState("all");
+  const [origin, setOrigin] = useState("all");
+  const [sort, setSort] = useState<SortKey>("score");
   const [dir, setDir] = useState<"desc" | "asc">("desc");
-  const [range, setRange] = useState<string>("30d");
-  const [view, setView] = useState<"grid" | "table">("grid");
+  const [range, setRange] = useState("30d");
+  const [view, setView] = useState<"table" | "grid">("table");
 
   const [items, setItems] = useState<TopicSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Trend Discovery | TrendRadar";
+    document.title = "Trend discovery · TrendRadar";
   }, []);
 
   const loadTrends = useCallback(async () => {
@@ -68,10 +116,10 @@ export default function TrendDiscoveryPage() {
   }, [q, lifecycle, platform, origin, sort, dir, range]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       void loadTrends();
     }, 120);
-    return () => clearTimeout(timer);
+    return () => window.clearTimeout(timer);
   }, [loadTrends]);
 
   useEffect(() => {
@@ -79,6 +127,18 @@ export default function TrendDiscoveryPage() {
     window.addEventListener(DATA_CHANGED_EVENT, handler);
     return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
   }, [loadTrends]);
+
+  const handleSort = (column: SortKey) => {
+    if (sort === column) {
+      setDir((d) => (d === "desc" ? "asc" : "desc"));
+    } else {
+      setSort(column);
+      setDir("desc");
+    }
+  };
+
+  const hasFilters =
+    q.trim() !== "" || lifecycle !== "all" || platform !== "all" || origin !== "all";
 
   const resetFilters = () => {
     setQ("");
@@ -91,80 +151,51 @@ export default function TrendDiscoveryPage() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
-            Trend Discovery
+          <h1 className="text-xl font-medium tracking-[-0.02em] text-ink">
+            Trend discovery
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Filter, rank, and compare clustered topics across momentum, engagement, and statistical confidence
+          <p className="mt-1 text-xs text-ink-muted">
+            Compare clustered topics across momentum, engagement shift, novelty, and statistical confidence
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div
-            className="inline-flex rounded-md border border-line-strong bg-surface p-0.5 text-xs"
-            role="group"
-            aria-label="Sparkline time range"
-          >
-            {(["7d", "14d", "30d", "all"] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRange(r)}
-                aria-pressed={range === r}
-                className={`rounded px-2.5 py-1 font-mono text-[11px] uppercase ${
-                  range === r
-                    ? "bg-surface-elevated text-zinc-100"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {r}
-              </button>
-            ))}
-          </div>
-
-          <div
-            className="inline-flex rounded-md border border-line-strong bg-surface p-0.5"
-            role="group"
-            aria-label="Layout view"
-          >
-            <button
-              type="button"
-              onClick={() => setView("grid")}
-              aria-label="Card grid view"
-              aria-pressed={view === "grid"}
-              className={`rounded p-1.5 ${
-                view === "grid" ? "bg-surface-elevated text-zinc-100" : "text-zinc-500 hover:text-zinc-200"
-              }`}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setView("table")}
-              aria-label="Table view"
-              aria-pressed={view === "table"}
-              className={`rounded p-1.5 ${
-                view === "table" ? "bg-surface-elevated text-zinc-100" : "text-zinc-500 hover:text-zinc-200"
-              }`}
-            >
-              <List className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <SegmentedControl
+            label="Sparkline range"
+            value={range}
+            onValueChange={setRange}
+            options={[
+              { value: "7d", label: "7d" },
+              { value: "14d", label: "14d" },
+              { value: "30d", label: "30d" },
+              { value: "all", label: "All" },
+            ]}
+          />
+          <SegmentedControl
+            label="Display mode"
+            value={view}
+            onValueChange={(v) => setView(v as "table" | "grid")}
+            options={[
+              { value: "table", label: "Table" },
+              { value: "grid", label: "Cards" },
+            ]}
+          />
         </div>
       </div>
 
-      {/* Filter toolbar */}
-      <section className="space-y-3 rounded-md border border-line bg-surface p-3.5">
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12">
-          <div className="relative md:col-span-4">
+      {/* Inline filter strip */}
+      <div className="space-y-3 border-y border-line py-3.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-[200px] flex-1 max-w-sm">
             <label htmlFor="trend-search" className="sr-only">
-              Search topics or keywords
+              Search topics
             </label>
             <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+              strokeWidth={1.6}
               aria-hidden="true"
             />
             <input
@@ -172,267 +203,334 @@ export default function TrendDiscoveryPage() {
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search topic, category, or keyword..."
-              className="w-full rounded-md border border-line-strong bg-shell py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500"
+              placeholder="Search topics or keywords"
+              className="tr-input pl-8"
             />
           </div>
 
-          <div className="md:col-span-2">
-            <label htmlFor="trend-platform" className="sr-only">
-              Platform filter
-            </label>
-            <select
-              id="trend-platform"
+          <div className="w-[144px]">
+            <Select
+              label="Platform"
+              hideLabel
               value={platform}
-              onChange={(e) => setPlatform(e.target.value)}
-              className="w-full rounded-md border border-line-strong bg-shell px-2.5 py-1.5 text-xs text-zinc-200"
-            >
-              <option value="all">All platforms</option>
-              <option value="youtube">YouTube</option>
-              <option value="reddit">Reddit</option>
-              <option value="community">Community</option>
-              <option value="csv">CSV Import</option>
-            </select>
+              onValueChange={setPlatform}
+              options={[
+                { value: "all", label: "All platforms" },
+                { value: "youtube", label: "YouTube" },
+                { value: "reddit", label: "Reddit" },
+                { value: "community", label: "Community" },
+                { value: "csv", label: "CSV" },
+              ]}
+            />
           </div>
 
-          <div className="md:col-span-2">
-            <label htmlFor="trend-origin" className="sr-only">
-              Data origin filter
-            </label>
-            <select
-              id="trend-origin"
+          <div className="w-[140px]">
+            <Select
+              label="Origin"
+              hideLabel
               value={origin}
-              onChange={(e) => setOrigin(e.target.value)}
-              className="w-full rounded-md border border-line-strong bg-shell px-2.5 py-1.5 text-xs text-zinc-200"
-            >
-              <option value="all">All origins</option>
-              <option value="live">Live API</option>
-              <option value="imported">Imported CSV</option>
-              <option value="simulated">Simulated</option>
-            </select>
+              onValueChange={setOrigin}
+              options={[
+                { value: "all", label: "All origins" },
+                { value: "live", label: "Live API" },
+                { value: "imported", label: "Imported" },
+                { value: "simulated", label: "Simulated" },
+              ]}
+            />
           </div>
 
-          <div className="flex gap-1.5 md:col-span-4">
-            <label htmlFor="trend-sort" className="sr-only">
-              Sort trends by
-            </label>
-            <select
-              id="trend-sort"
+          <div className="w-[168px]">
+            <Select
+              label="Sort by"
+              hideLabel
               value={sort}
-              onChange={(e) => setSort(e.target.value)}
-              className="flex-1 rounded-md border border-line-strong bg-shell px-2.5 py-1.5 text-xs text-zinc-200"
-            >
-              <option value="score">Sort: Trend Score</option>
-              <option value="growth">Sort: Growth Velocity</option>
-              <option value="acceleration">Sort: Acceleration</option>
-              <option value="engagement">Sort: Engagement Velocity</option>
-              <option value="confidence">Sort: Confidence</option>
-              <option value="novelty">Sort: Topic Novelty</option>
-              <option value="mentions">Sort: Mention Volume</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => setDir((d) => (d === "desc" ? "asc" : "desc"))}
-              aria-label={`Toggle sort direction, currently ${dir === "desc" ? "descending" : "ascending"}`}
-              className="inline-flex items-center gap-1 rounded-md border border-line-strong bg-shell px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-surface-hover"
-            >
-              {dir === "desc" ? (
-                <ArrowDownWideNarrow className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <ArrowUpNarrowWide className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span className="font-mono text-[10px] uppercase">{dir}</span>
-            </button>
+              onValueChange={(v) => setSort(v as SortKey)}
+              options={[
+                { value: "score", label: "Sort: Trend score" },
+                { value: "growth", label: "Sort: Velocity" },
+                { value: "acceleration", label: "Sort: Acceleration" },
+                { value: "engagement", label: "Sort: Engagement" },
+                { value: "confidence", label: "Sort: Confidence" },
+                { value: "novelty", label: "Sort: Novelty" },
+                { value: "mentions", label: "Sort: Total mentions" },
+              ]}
+            />
           </div>
+
+          {hasFilters && (
+            <Button variant="ghost" size="sm" onClick={resetFilters}>
+              Clear filters
+            </Button>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Lifecycle stage filter">
-            {LIFECYCLES.map((stage) => (
-              <button
-                key={stage}
-                type="button"
-                onClick={() => setLifecycle(stage)}
-                aria-pressed={lifecycle === stage}
-                className={`rounded border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  lifecycle === stage
-                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-                    : "border-line bg-shell text-zinc-400 hover:border-line-strong hover:text-zinc-200"
-                }`}
-              >
-                {stage === "all" ? "All stages" : stage}
-              </button>
-            ))}
-          </div>
-          <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
-            {items.length} topic{items.length === 1 ? "" : "s"} shown
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SegmentedControl
+            label="Lifecycle stage"
+            value={lifecycle}
+            onValueChange={setLifecycle}
+            options={[
+              { value: "all", label: "All" },
+              { value: "Accelerating", label: "Accelerating" },
+              { value: "Emerging", label: "Emerging" },
+              { value: "Established", label: "Established" },
+              { value: "Declining", label: "Declining" },
+            ]}
+          />
+          <span className="font-mono text-xs tabular-nums text-ink-muted">
+            {items.length} {items.length === 1 ? "topic" : "topics"}
           </span>
         </div>
-      </section>
+      </div>
 
       {error && <ErrorBanner message={error} onRetry={loadTrends} />}
 
       {loading && items.length === 0 ? (
-        <LoadingPanel rows={6} />
+        <LoadingRows rows={8} label="Loading trend rankings" />
       ) : items.length === 0 ? (
         <EmptyState
-          title="No matching trends found"
-          description="Try broadening your search keyword or clearing lifecycle, platform, and origin filters."
+          title="No matching topics"
+          description="Broaden your search term or clear active stage, platform, and origin filters."
           action={
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-surface-hover"
-            >
+            <Button variant="secondary" size="sm" onClick={resetFilters}>
               Reset filters
-            </button>
+            </Button>
           }
         />
-      ) : view === "grid" ? (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
-          {items.map((topic) => (
-            <Link
-              key={topic.id}
-              href={`/trends/${topic.id}`}
-              className="group flex flex-col justify-between rounded-md border border-line bg-surface p-4 transition-colors hover:border-line-strong hover:bg-surface-hover/70"
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <LifecycleBadge stage={topic.lifecycle} />
-                    <OriginMixPills origins={topic.origins} />
-                  </div>
-                  <div className="text-right">
-                    <span className="font-mono text-xl font-semibold tabular-nums text-zinc-100 group-hover:text-emerald-300">
-                      {topic.trendScore.toFixed(1)}
-                    </span>
-                    <span className="ml-0.5 font-mono text-[10px] text-zinc-500">/100</span>
-                  </div>
-                </div>
-
-                <div>
-                  <h2 className="flex items-center gap-1 text-sm font-semibold text-zinc-100 group-hover:text-emerald-300">
-                    <span className="truncate">{topic.name}</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
-                  </h2>
-                  <p className="mt-0.5 text-[11px] text-zinc-500">
-                    {topic.category} · {topic.platforms.map((p) => platformLabel(p.platform)).join(", ")}
-                  </p>
-                </div>
-
-                <QualityFlagPills flags={topic.breakdown.flags} />
-
-                <div className="flex items-center justify-between gap-3 rounded border border-line bg-shell/70 px-3 py-2">
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px]">
-                    <div>
-                      <span className="text-zinc-500">Velocity</span>
-                      <p
-                        className={`font-mono font-medium tabular-nums ${
-                          topic.growthVelocity >= 20
-                            ? "text-emerald-400"
-                            : topic.growthVelocity <= -10
-                              ? "text-rose-400"
-                              : "text-zinc-200"
-                        }`}
-                      >
-                        {formatSignedPct(topic.growthVelocity)}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-zinc-500">Accel.</span>
-                      <p className="font-mono font-medium tabular-nums text-zinc-200">
-                        {formatSignedPts(topic.growthAcceleration)}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-zinc-500">Eng. Vel.</span>
-                      <p className="font-mono font-medium tabular-nums text-zinc-200">
-                        {formatSignedPct(topic.engagementVelocity)}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-zinc-500">Conf.</span>
-                      <p className="font-mono font-medium tabular-nums text-zinc-200">
-                        {Math.round(topic.confidence)}%
-                      </p>
-                    </div>
-                  </div>
-                  <Sparkline
-                    values={topic.timeseries.map((p) => p.mentions)}
-                    stage={topic.lifecycle}
-                    width={106}
-                    height={40}
-                    label={`${topic.name} mention sparkline`}
-                  />
-                </div>
-              </div>
-
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-[11px]">
-                <div className="flex flex-wrap gap-1">
-                  {topic.keywords.slice(0, 3).map((kw) => (
-                    <span
-                      key={kw.term}
-                      className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
-                    >
-                      {kw.term}
-                    </span>
-                  ))}
-                </div>
-                <span className="font-mono text-[10px] tabular-nums text-zinc-500">
-                  {topic.recentMentions} recent / {topic.mentionCount} total
-                </span>
-              </div>
-            </Link>
-          ))}
-        </div>
-      ) : (
+      ) : view === "table" ? (
         <div
           tabIndex={0}
           role="region"
-          aria-label="Filtered trends table"
-          className="table-scroll rounded-md border border-line bg-surface"
+          aria-label="Trend discovery ranking table"
+          className="table-scroll"
         >
-          <table className="w-full min-w-[780px] border-collapse text-left text-xs">
-            <caption className="sr-only">Filtered and sorted trend clusters</caption>
+          <table className="w-full min-w-[980px] border-collapse text-left text-xs">
+            <caption className="sr-only">
+              Sortable comparison table of clustered trends
+            </caption>
             <thead>
-              <tr className="border-b border-line bg-shell/70 text-[11px] font-medium text-zinc-400">
-                <th scope="col" className="px-4 py-2.5">Topic</th>
-                <th scope="col" className="px-3 py-2.5">Lifecycle</th>
-                <th scope="col" className="px-3 py-2.5">Score</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Velocity</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Accel.</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Eng. Vel.</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Novelty</th>
-                <th scope="col" className="px-3 py-2.5 text-right">Conf.</th>
-                <th scope="col" className="px-4 py-2.5 text-right">Mentions</th>
+              <tr className="border-b border-line text-xs font-medium text-ink-muted">
+                <th scope="col" className="w-8 py-2.5 pr-2 font-medium">
+                  #
+                </th>
+                <th scope="col" className="py-2.5 pr-4 font-medium">
+                  Topic
+                </th>
+                <th scope="col" className="py-2.5 pr-4 font-medium">
+                  Stage
+                </th>
+                <SortHeader
+                  label="Score"
+                  column="score"
+                  activeSort={sort}
+                  dir={dir}
+                  onSort={handleSort}
+                  align="left"
+                />
+                <SortHeader
+                  label="Velocity"
+                  column="growth"
+                  activeSort={sort}
+                  dir={dir}
+                  onSort={handleSort}
+                />
+                <SortHeader
+                  label="Accel."
+                  column="acceleration"
+                  activeSort={sort}
+                  dir={dir}
+                  onSort={handleSort}
+                />
+                <SortHeader
+                  label="Eng. shift"
+                  column="engagement"
+                  activeSort={sort}
+                  dir={dir}
+                  onSort={handleSort}
+                />
+                <SortHeader
+                  label="Novelty"
+                  column="novelty"
+                  activeSort={sort}
+                  dir={dir}
+                  onSort={handleSort}
+                />
+                <SortHeader
+                  label="Confidence"
+                  column="confidence"
+                  activeSort={sort}
+                  dir={dir}
+                  onSort={handleSort}
+                />
+                <SortHeader
+                  label="Volume"
+                  column="mentions"
+                  activeSort={sort}
+                  dir={dir}
+                  onSort={handleSort}
+                />
+                <th scope="col" className="py-2.5 pr-4 font-medium">
+                  Sources
+                </th>
+                <th scope="col" className="py-2.5 pr-4 font-medium">
+                  Origin
+                </th>
+                <th scope="col" className="py-2.5 text-right font-medium">
+                  {range === "all" ? "Full" : range}
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
-              {items.map((topic) => (
-                <tr key={topic.id} className="hover:bg-surface-hover/70">
-                  <th scope="row" className="px-4 py-2.5 font-normal">
-                    <Link href={`/trends/${topic.id}`} className="font-medium text-zinc-100 hover:text-emerald-300">
-                      {topic.name}
+            <tbody className="divide-y divide-line-subtle">
+              {items.map((topic, index) => (
+                <tr
+                  key={topic.id}
+                  className="group transition-colors hover:bg-surface"
+                >
+                  <td className="py-3.5 pr-2 font-mono tabular-nums text-ink-muted">
+                    {index + 1}
+                  </td>
+                  <th scope="row" className="max-w-[260px] py-3.5 pr-4 font-normal">
+                    <Link href={`/trends/${topic.id}`} className="block space-y-0.5">
+                      <span className="inline-flex items-center gap-1 font-medium text-ink group-hover:text-signal">
+                        <span>{topic.name}</span>
+                        <ArrowUpRight
+                          className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                          strokeWidth={1.6}
+                          aria-hidden="true"
+                        />
+                      </span>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-muted">
+                        <span>{topic.category}</span>
+                        {topic.keywords.slice(0, 2).map((kw) => (
+                          <span key={kw.term} className="truncate">
+                            · {kw.term}
+                          </span>
+                        ))}
+                        <QualityNotes flags={topic.breakdown.flags} />
+                      </div>
                     </Link>
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <OriginMixPills origins={topic.origins} />
-                      <QualityFlagPills flags={topic.breakdown.flags} />
-                    </div>
                   </th>
-                  <td className="px-3 py-2.5"><LifecycleBadge stage={topic.lifecycle} /></td>
-                  <td className="px-3 py-2.5"><ScoreBar score={topic.trendScore} compact /></td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums text-zinc-200">{formatSignedPct(topic.growthVelocity)}</td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums text-zinc-300">{formatSignedPts(topic.growthAcceleration)}</td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums text-zinc-300">{formatSignedPct(topic.engagementVelocity)}</td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums text-zinc-300">{Math.round(topic.topicNovelty)}</td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums text-zinc-200">{Math.round(topic.confidence)}%</td>
-                  <td className="px-4 py-2.5 text-right font-mono tabular-nums text-zinc-400">
-                    {topic.recentMentions} / {topic.mentionCount}
+                  <td className="py-3.5 pr-4">
+                    <LifecycleIndicator stage={topic.lifecycle} />
+                  </td>
+                  <td className="py-3.5 pr-4">
+                    <ScoreMeter score={topic.trendScore} stage={topic.lifecycle} />
+                  </td>
+                  <td className="py-3.5 pr-4 text-right">
+                    <MetricDelta value={topic.growthVelocity} unit="pct" />
+                  </td>
+                  <td className="py-3.5 pr-4 text-right">
+                    <MetricDelta value={topic.growthAcceleration} unit="pts" showIcon={false} />
+                  </td>
+                  <td className="py-3.5 pr-4 text-right">
+                    <MetricDelta value={topic.engagementVelocity} unit="pct" showIcon={false} />
+                  </td>
+                  <td className="whitespace-nowrap py-3.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
+                    {Math.round(topic.topicNovelty)}
+                  </td>
+                  <td className="whitespace-nowrap py-3.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
+                    {Math.round(topic.confidence)}%
+                  </td>
+                  <td className="whitespace-nowrap py-3.5 pr-4 text-right font-mono tabular-nums text-ink-muted">
+                    <span className="text-ink-secondary">{topic.recentMentions}</span>
+                    {" / "}
+                    {formatCompact(topic.mentionCount)}
+                  </td>
+                  <td className="py-3.5 pr-4">
+                    <PlatformCoverage platforms={topic.platforms} />
+                  </td>
+                  <td className="py-3.5 pr-4">
+                    <OriginCompactTag origins={topic.origins} />
+                  </td>
+                  <td className="py-3.5">
+                    <div className="flex justify-end">
+                      <Sparkline
+                        values={topic.timeseries.map((p) => p.mentions)}
+                        stage={topic.lifecycle}
+                        width={76}
+                        height={22}
+                        label={`${topic.name} trend sparkline`}
+                      />
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {items.map((topic, index) => (
+            <Link
+              key={topic.id}
+              href={`/trends/${topic.id}`}
+              className="group flex flex-col justify-between gap-4 rounded-[10px] border border-line bg-surface p-5 transition-colors hover:border-line-strong hover:bg-surface-hover"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                    <span className="font-mono tabular-nums">#{index + 1}</span>
+                    <LifecycleIndicator stage={topic.lifecycle} />
+                    <span>· {topic.category}</span>
+                  </div>
+                  <h2 className="text-[15px] font-medium text-ink group-hover:text-signal">
+                    {topic.name}
+                  </h2>
+                  <QualityNotes flags={topic.breakdown.flags} />
+                </div>
+                <div className="shrink-0 text-right">
+                  <span className="font-mono text-2xl font-medium tabular-nums text-ink">
+                    {formatScore(topic.trendScore)}
+                  </span>
+                  <p className="font-mono text-[11px] tabular-nums text-ink-muted">
+                    {Math.round(topic.confidence)}% conf
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-end justify-between gap-4 border-t border-line-subtle pt-3">
+                <dl className="grid grid-cols-3 gap-x-5 gap-y-1 text-xs">
+                  <div>
+                    <dt className="text-ink-muted">Velocity</dt>
+                    <dd>
+                      <MetricDelta value={topic.growthVelocity} unit="pct" />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-muted">Accel.</dt>
+                    <dd>
+                      <MetricDelta
+                        value={topic.growthAcceleration}
+                        unit="pts"
+                        showIcon={false}
+                      />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-ink-muted">Volume</dt>
+                    <dd className="font-mono tabular-nums text-ink-secondary">
+                      {topic.recentMentions} / {topic.mentionCount}
+                    </dd>
+                  </div>
+                </dl>
+
+                <Sparkline
+                  values={topic.timeseries.map((p) => p.mentions)}
+                  stage={topic.lifecycle}
+                  width={108}
+                  height={32}
+                  label={`${topic.name} trend sparkline`}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+                <span>
+                  {topic.platforms.map((p) => platformLabel(p.platform)).join(", ")}
+                </span>
+                <OriginCompactTag origins={topic.origins} />
+              </div>
+            </Link>
+          ))}
         </div>
       )}
     </div>

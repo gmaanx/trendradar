@@ -3,17 +3,21 @@
 import { Download, Printer, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/arc/button/button";
+import { Select } from "@/components/arc/select/select";
 import { DATA_CHANGED_EVENT } from "@/components/AppShell";
 import {
-  LifecycleBadge,
-  OriginBadge,
-  ProviderBadge,
-} from "@/components/Badges";
-import { ErrorBanner, LoadingPanel } from "@/components/States";
+  LifecycleIndicator,
+  OriginSummaryText,
+  ProviderIndicator,
+} from "@/components/Indicators";
+import { ErrorBanner, LoadingRows } from "@/components/States";
 import {
   formatCompact,
   formatDateTimeUtc,
+  formatScore,
   formatSignedPct,
+  originLabel,
   platformLabel,
 } from "@/lib/format";
 import type { IntelligenceReport } from "@/lib/services/reports";
@@ -25,11 +29,10 @@ export default function ReportsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Reports | TrendRadar";
+    document.title = "Reports · TrendRadar";
   }, []);
 
   const loadReport = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const res = await fetch(
@@ -60,162 +63,151 @@ export default function ReportsPage() {
   }, [loadReport]);
 
   return (
-    <div className="space-y-5">
-      <div className="print-hide flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6">
+      <div className="print-hide flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
-            Intelligence Reports
+          <h1 className="text-xl font-medium tracking-[-0.02em] text-ink">
+            Reports
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Generate a timestamped, auditable trend intelligence report from the current SQLite dataset
+          <p className="mt-1 text-xs text-ink-muted">
+            Timestamped intelligence briefing compiled from the current SQLite dataset
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Report time range"
-            value={range}
-            onChange={(e) => setRange(e.target.value)}
-            className="rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-zinc-200"
-          >
-            <option value="7d">Last 7 days</option>
-            <option value="14d">Last 14 days</option>
-            <option value="30d">Last 30 days</option>
-            <option value="all">Full dataset</option>
-          </select>
+          <div className="w-[144px]">
+            <Select
+              label="Report range"
+              hideLabel
+              value={range}
+              onValueChange={setRange}
+              options={[
+                { value: "7d", label: "Last 7 days" },
+                { value: "14d", label: "Last 14 days" },
+                { value: "30d", label: "Last 30 days" },
+                { value: "all", label: "Full dataset" },
+              ]}
+            />
+          </div>
 
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => void loadReport()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-surface-hover"
+            loading={loading && report !== null}
           >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
             Refresh
-          </button>
+          </Button>
 
           <a
             href={`/api/reports?range=${encodeURIComponent(range)}&format=csv`}
             download
-            className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-surface-hover"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-line-strong hover:bg-muted-fill"
           >
-            <Download className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
             Export CSV
           </a>
 
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25"
-          >
-            <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+          <Button variant="primary" size="sm" onClick={() => window.print()}>
+            <Printer className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
             Print / Save PDF
-          </button>
+          </Button>
         </div>
       </div>
 
       {error && <ErrorBanner message={error} onRetry={loadReport} />}
 
       {loading && !report ? (
-        <LoadingPanel rows={7} />
+        <LoadingRows rows={8} label="Generating intelligence report" />
       ) : report ? (
-        <article className="space-y-6 rounded-md border border-line bg-surface p-6 print-surface">
-          {/* Report header */}
-          <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
+        <article className="print-sheet mx-auto max-w-[960px] space-y-8 rounded-[10px] border border-line bg-surface px-6 py-8 sm:px-10">
+          {/* Editorial masthead (no uppercase eyebrow above heading) */}
+          <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-6">
             <div className="space-y-1.5">
-              <p className="font-mono text-[10px] uppercase tracking-widest text-emerald-400">
-                TrendRadar Intelligence Briefing
-              </p>
-              <h2 className="text-xl font-semibold tracking-tight text-zinc-100">
-                Emerging Signal &amp; Momentum Report ({report.range.toUpperCase()})
+              <h2 className="text-2xl font-medium tracking-[-0.025em] text-ink">
+                Emerging signal and momentum report
               </h2>
-              <p className="text-xs text-zinc-400 print-muted">
-                Generated {formatDateTimeUtc(report.generatedAt)} ·{" "}
+              <p className="text-xs text-ink-muted print-muted">
+                Prepared {formatDateTimeUtc(report.generatedAt)} ·{" "}
+                {report.range === "all" ? "full span" : `${report.range} window`} ·{" "}
                 {report.totalMentions.toLocaleString("en-US")} normalized records across{" "}
-                {report.topicCount} topic clusters
+                {report.topicCount} clusters
               </p>
             </div>
-            <div className="flex flex-col items-end gap-1.5">
-              <ProviderBadge
+            <div className="flex flex-col items-start gap-2 sm:items-end">
+              <ProviderIndicator
                 provider={report.executiveInsight.provider}
                 model={report.executiveInsight.model}
               />
-              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-zinc-400">
-                <OriginBadge origin="live" compact />
-                <span>{report.origins.live}</span>
-                <OriginBadge origin="imported" compact />
-                <span>{report.origins.imported}</span>
-                <OriginBadge origin="simulated" compact />
-                <span>{report.origins.simulated}</span>
-              </div>
+              <OriginSummaryText origins={report.origins} />
             </div>
           </header>
 
           {/* 1. Executive summary */}
-          <section className="space-y-2 print-break-inside-avoid">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              1. Executive Summary
-            </h3>
-            <p className="text-sm font-medium text-zinc-100">
+          <section className="print-avoid-break max-w-[74ch] space-y-2.5">
+            <h3 className="text-sm font-medium text-ink">1. Executive summary</h3>
+            <p className="text-[15px] font-medium leading-snug text-ink">
               {report.executiveInsight.payload.headline}
             </p>
-            <p className="text-xs leading-relaxed text-zinc-300 print-muted">
+            <p className="text-[13px] leading-relaxed text-ink-secondary print-muted">
               {report.executiveInsight.payload.summary}
             </p>
-            <p className="text-xs leading-relaxed text-zinc-400 print-muted">
+            <p className="text-[13px] leading-relaxed text-ink-secondary print-muted">
               {report.executiveInsight.payload.momentumExplanation}
             </p>
           </section>
 
-          {/* 2. Top trends */}
-          <section className="space-y-2.5 print-break-inside-avoid">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              2. Top Ranked Trends
-            </h3>
+          {/* 2. Ranked trends */}
+          <section className="print-avoid-break space-y-3 border-t border-line-subtle pt-6">
+            <h3 className="text-sm font-medium text-ink">2. Ranked trends</h3>
             <div
               tabIndex={0}
               role="region"
-              aria-label="Report ranked trends table"
-              className="table-scroll rounded border border-line"
+              aria-label="Report ranked trends"
+              className="table-scroll"
             >
-              <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                <caption className="sr-only">Top ranked trends included in report</caption>
+              <table className="w-full min-w-[660px] border-collapse text-left text-xs">
+                <caption className="sr-only">Ranked trends included in this report</caption>
                 <thead>
-                  <tr className="border-b border-line bg-shell/70 text-[11px] font-medium text-zinc-400">
-                    <th scope="col" className="px-3 py-2">#</th>
-                    <th scope="col" className="px-3 py-2">Topic</th>
-                    <th scope="col" className="px-3 py-2">Lifecycle</th>
-                    <th scope="col" className="px-3 py-2 text-right">Score</th>
-                    <th scope="col" className="px-3 py-2 text-right">Velocity</th>
-                    <th scope="col" className="px-3 py-2 text-right">Eng. Vel.</th>
-                    <th scope="col" className="px-3 py-2 text-right">Conf.</th>
-                    <th scope="col" className="px-3 py-2 text-right">Recent / Total</th>
+                  <tr className="border-b border-line text-ink-muted">
+                    <th scope="col" className="w-8 py-2 pr-2 font-medium">#</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">Topic</th>
+                    <th scope="col" className="py-2 pr-4 font-medium">Stage</th>
+                    <th scope="col" className="py-2 pr-4 text-right font-medium">Score</th>
+                    <th scope="col" className="py-2 pr-4 text-right font-medium">Velocity</th>
+                    <th scope="col" className="py-2 pr-4 text-right font-medium">Eng. shift</th>
+                    <th scope="col" className="py-2 pr-4 text-right font-medium">Confidence</th>
+                    <th scope="col" className="py-2 text-right font-medium">Recent / total</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-line">
+                <tbody className="divide-y divide-line-subtle">
                   {report.topTrends.map((t, idx) => (
                     <tr key={t.id}>
-                      <td className="px-3 py-2 font-mono text-zinc-500">{idx + 1}</td>
-                      <th scope="row" className="px-3 py-2 font-medium text-zinc-200">
-                        <Link href={`/trends/${t.id}`} className="hover:text-emerald-300">
+                      <td className="py-2.5 pr-2 font-mono tabular-nums text-ink-muted">
+                        {idx + 1}
+                      </td>
+                      <th scope="row" className="py-2.5 pr-4 font-medium text-ink">
+                        <Link href={`/trends/${t.id}`} className="hover:text-signal">
                           {t.name}
                         </Link>
                       </th>
-                      <td className="px-3 py-2">
-                        <LifecycleBadge stage={t.lifecycle} />
+                      <td className="py-2.5 pr-4">
+                        <LifecycleIndicator stage={t.lifecycle} />
                       </td>
-                      <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums text-zinc-100">
-                        {t.trendScore.toFixed(1)}
+                      <td className="py-2.5 pr-4 text-right font-mono font-medium tabular-nums text-ink">
+                        {formatScore(t.trendScore)}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-zinc-300">
+                      <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
                         {formatSignedPct(t.growthVelocity)}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-zinc-300">
+                      <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
                         {formatSignedPct(t.engagementVelocity)}
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-zinc-300">
+                      <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
                         {Math.round(t.confidence)}%
                       </td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums text-zinc-400">
+                      <td className="py-2.5 text-right font-mono tabular-nums text-ink-muted">
                         {t.recentMentions} / {t.mentionCount}
                       </td>
                     </tr>
@@ -225,31 +217,23 @@ export default function ReportsPage() {
             </div>
           </section>
 
-          {/* 3. Actionable insights */}
-          <section className="space-y-2.5 print-break-inside-avoid">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              3. Actionable Recommendations
+          {/* 3. Recommendations */}
+          <section className="print-avoid-break space-y-3 border-t border-line-subtle pt-6">
+            <h3 className="text-sm font-medium text-ink">
+              3. Actionable recommendations
             </h3>
-            <ul className="space-y-2">
+            <ul className="divide-y divide-line-subtle">
               {report.actionableInsights.map((item) => (
                 <li
                   key={item.topicName}
-                  className="flex flex-wrap items-start gap-3 rounded border border-line bg-shell/60 px-3.5 py-2.5 text-xs print-surface"
+                  className="grid grid-cols-1 gap-1 py-3 text-xs sm:grid-cols-12 sm:gap-4"
                 >
-                  <span
-                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] uppercase ${
-                      item.priority === "High"
-                        ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-                        : item.priority === "Medium"
-                          ? "border-sky-500/35 bg-sky-500/10 text-sky-300"
-                          : "border-zinc-700 bg-zinc-800/70 text-zinc-400"
-                    }`}
-                  >
-                    {item.priority}
+                  <span className="font-medium text-ink-muted sm:col-span-2">
+                    {item.priority} priority
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium text-zinc-100">{item.topicName}</p>
-                    <p className="mt-0.5 text-zinc-400 print-muted">
+                  <div className="sm:col-span-10">
+                    <p className="font-medium text-ink">{item.topicName}</p>
+                    <p className="mt-0.5 leading-relaxed text-ink-secondary print-muted">
                       {item.recommendation}
                     </p>
                   </div>
@@ -259,30 +243,25 @@ export default function ReportsPage() {
           </section>
 
           {/* 4. Evidence */}
-          <section className="space-y-3 print-break-inside-avoid">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              4. Supporting Evidence Highlights
+          <section className="print-avoid-break space-y-4 border-t border-line-subtle pt-6">
+            <h3 className="text-sm font-medium text-ink">
+              4. Supporting evidence highlights
             </h3>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
               {report.evidence.map((group) => (
-                <div
-                  key={group.topicId}
-                  className="rounded border border-line bg-shell/50 p-3.5 print-surface"
-                >
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-zinc-100">
-                      {group.topicName}
-                    </span>
-                    <span className="font-mono text-[11px] text-emerald-400">
-                      {group.trendScore.toFixed(1)}/100
+                <div key={group.topicId} className="space-y-2 border-t border-line pt-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h4 className="text-xs font-medium text-ink">{group.topicName}</h4>
+                    <span className="font-mono text-xs tabular-nums text-ink-muted">
+                      {formatScore(group.trendScore)} / 100
                     </span>
                   </div>
-                  <ul className="space-y-1.5 text-[11px] text-zinc-400 print-muted">
+                  <ul className="space-y-2 text-xs text-ink-secondary print-muted">
                     {group.posts.map((post) => (
-                      <li key={post.dedupKey} className="border-l border-line-strong pl-2">
-                        <p className="text-zinc-200">{post.title}</p>
-                        <p className="font-mono text-[10px] text-zinc-500">
-                          {platformLabel(post.platform)} · {post.origin.toUpperCase()} ·{" "}
+                      <li key={post.dedupKey}>
+                        <p className="leading-snug text-ink">{post.title}</p>
+                        <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                          {platformLabel(post.platform)} · {originLabel(post.origin)} ·{" "}
                           {formatCompact(post.metrics.likes)} likes ·{" "}
                           {post.publishedAt.slice(0, 10)}
                         </p>
@@ -295,22 +274,52 @@ export default function ReportsPage() {
           </section>
 
           {/* 5. Methodology */}
-          <section className="space-y-2.5 border-t border-line pt-4 print-break-inside-avoid">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              5. Scoring Methodology &amp; Data Safeguards
+          <section className="print-avoid-break space-y-3 border-t border-line pt-6">
+            <h3 className="text-sm font-medium text-ink">
+              5. Scoring methodology and safeguards
             </h3>
-            <p className="rounded border border-line bg-shell/70 px-3 py-2 font-mono text-[11px] text-zinc-300 print-surface">
+            <p className="font-mono text-xs leading-relaxed text-ink-secondary print-muted">
               {report.methodology.formulaSummary}
             </p>
-            <div className="grid grid-cols-2 gap-2 font-mono text-[11px] text-zinc-400 sm:grid-cols-3 lg:grid-cols-6">
-              <div>Growth Vel: {Math.round(report.methodology.weights.growthVelocity * 100)}%</div>
-              <div>Accel: {Math.round(report.methodology.weights.growthAcceleration * 100)}%</div>
-              <div>Eng. Vel: {Math.round(report.methodology.weights.engagementVelocity * 100)}%</div>
-              <div>Novelty: {Math.round(report.methodology.weights.novelty * 100)}%</div>
-              <div>Cross-Plat: {Math.round(report.methodology.weights.crossPlatform * 100)}%</div>
-              <div>Volume: {Math.round(report.methodology.weights.volumeSupport * 100)}%</div>
-            </div>
-            <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-zinc-400 print-muted">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 border-y border-line-subtle py-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
+              <div>
+                <dt className="text-ink-muted">Velocity</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {Math.round(report.methodology.weights.growthVelocity * 100)}%
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Acceleration</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {Math.round(report.methodology.weights.growthAcceleration * 100)}%
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Engagement</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {Math.round(report.methodology.weights.engagementVelocity * 100)}%
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Novelty</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {Math.round(report.methodology.weights.novelty * 100)}%
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Cross-platform</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {Math.round(report.methodology.weights.crossPlatform * 100)}%
+                </dd>
+              </div>
+              <div>
+                <dt className="text-ink-muted">Volume</dt>
+                <dd className="font-mono tabular-nums text-ink">
+                  {Math.round(report.methodology.weights.volumeSupport * 100)}%
+                </dd>
+              </div>
+            </dl>
+            <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-ink-secondary print-muted">
               {report.methodology.safeguards.map((item, idx) => (
                 <li key={idx}>{item}</li>
               ))}

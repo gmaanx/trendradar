@@ -1,37 +1,33 @@
 "use client";
 
-import {
-  ArrowUpRight,
-  Bell,
-  Database,
-  Flame,
-  MessageSquareText,
-  TrendingUp,
-} from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
+import { Select } from "@/components/arc/select/select";
 import { DATA_CHANGED_EVENT } from "@/components/AppShell";
 import {
-  LifecycleBadge,
-  OriginBadge,
-  OriginMixPills,
-  QualityFlagPills,
-  ScoreBar,
-  SeverityBadge,
-} from "@/components/Badges";
-import {
-  MentionTimelineChart,
-  PlatformDistributionList,
+  MomentumOverviewChart,
+  PlatformShareList,
 } from "@/components/Charts";
-import { InsightPanel } from "@/components/InsightPanel";
+import {
+  InfoHint,
+  LifecycleIndicator,
+  MetricDelta,
+  OriginCompactTag,
+  PlatformCoverage,
+  ProviderIndicator,
+  QualityNotes,
+  ScoreMeter,
+  SeverityIndicator,
+} from "@/components/Indicators";
 import { Sparkline } from "@/components/Sparkline";
-import { EmptyState, ErrorBanner, LoadingPanel } from "@/components/States";
+import { EmptyState, ErrorBanner, LoadingRows } from "@/components/States";
 import {
   formatCompact,
-  formatDateTimeUtc,
   formatShortDate,
   formatSignedPct,
-  platformLabel,
+  formatTimeShortUtc,
 } from "@/lib/format";
 import type {
   AIInsightRecord,
@@ -76,10 +72,9 @@ export default function OverviewPage() {
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [regenerating, setRegenerating] = useState(false);
 
   useEffect(() => {
-    document.title = "Overview | TrendRadar";
+    document.title = "Overview · TrendRadar";
   }, []);
 
   const fetchOverview = useCallback(async () => {
@@ -107,44 +102,37 @@ export default function OverviewPage() {
   }, [fetchOverview]);
 
   useEffect(() => {
-    const handler = () => {
-      void fetchOverview();
-    };
+    const handler = () => void fetchOverview();
     window.addEventListener(DATA_CHANGED_EVENT, handler);
     return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
   }, [fetchOverview]);
 
-  const handleRegenerateExecutive = async () => {
-    setRegenerating(true);
-    try {
-      const res = await fetch("/api/ai/insights", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scope: "executive", forceRefresh: true }),
-      });
-      if (res.ok) {
-        await fetchOverview();
-      }
-    } finally {
-      setRegenerating(false);
-    }
-  };
+  const topMovers = (data?.leaderboard ?? []).slice(0, 8);
+  const rangeLabel = range === "all" ? "full span" : `${range} window`;
 
   return (
-    <div className="space-y-5">
-      {/* Header row */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6">
+      {/* Compact page header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
-            Emerging Trend Overview
+          <h1 className="text-xl font-medium tracking-[-0.02em] text-ink">
+            Emerging trend overview
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Momentum-weighted intelligence ranked before mainstream saturation
+          <p className="mt-1 text-xs text-ink-muted">
+            Topics ranked by momentum before mainstream saturation
+            {data?.asOf && (
+              <>
+                {" · "}data through{" "}
+                <span className="font-mono text-ink-secondary">
+                  {formatShortDate(data.asOf)}
+                </span>
+              </>
+            )}
             {data?.lastSync && (
               <>
-                {" · "}Last sync{" "}
-                <span className="font-mono text-zinc-400">
-                  {formatDateTimeUtc(data.lastSync.finishedAt)}
+                {" · "}synced{" "}
+                <span className="font-mono text-ink-secondary">
+                  {formatTimeShortUtc(data.lastSync.finishedAt)} UTC
                 </span>
               </>
             )}
@@ -152,386 +140,363 @@ export default function OverviewPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1.5">
-            <label htmlFor="overview-origin" className="text-[11px] text-zinc-500">
-              Origin
-            </label>
-            <select
-              id="overview-origin"
+          <div className="w-[144px]">
+            <Select
+              label="Filter by origin"
+              hideLabel
               value={origin}
-              onChange={(e) => setOrigin(e.target.value)}
-              className="rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-zinc-200"
-            >
-              <option value="all">All origins</option>
-              <option value="live">Live API only</option>
-              <option value="imported">Imported CSV</option>
-              <option value="simulated">Simulated demo</option>
-            </select>
+              onValueChange={setOrigin}
+              options={[
+                { value: "all", label: "All origins" },
+                { value: "live", label: "Live API" },
+                { value: "imported", label: "Imported CSV" },
+                { value: "simulated", label: "Simulated" },
+              ]}
+            />
           </div>
-
-          <div
-            className="inline-flex rounded-md border border-line-strong bg-surface p-0.5 text-xs"
-            role="group"
-            aria-label="Time range"
-          >
-            {(
-              [
-                ["7d", "7D"],
-                ["14d", "14D"],
-                ["30d", "30D"],
-                ["all", "All"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setRange(key)}
-                aria-pressed={range === key}
-                className={`rounded px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
-                  range === key
-                    ? "bg-surface-elevated text-zinc-100"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="Observation range"
+            value={range}
+            onValueChange={setRange}
+            options={[
+              { value: "7d", label: "7d" },
+              { value: "14d", label: "14d" },
+              { value: "30d", label: "30d" },
+              { value: "all", label: "All" },
+            ]}
+          />
         </div>
       </div>
 
-      {error && <ErrorBanner message={error} onRetry={fetchOverview} />}
+      {error && (
+        <ErrorBanner
+          message={error}
+          onRetry={() => {
+            setLoading(true);
+            void fetchOverview();
+          }}
+        />
+      )}
 
       {loading && !data ? (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {[1, 2, 3, 4].map((n) => (
-              <LoadingPanel key={n} rows={2} />
-            ))}
-          </div>
-          <LoadingPanel rows={5} />
-        </div>
+        <LoadingRows rows={8} label="Loading overview analytics" />
       ) : data ? (
         <>
-          {/* KPI strip */}
-          <section
-            aria-label="Key metrics"
-            className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
-          >
-            <div className="rounded-md border border-line bg-surface p-4">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>Total Mentions</span>
-                <MessageSquareText className="h-4 w-4 text-zinc-600" aria-hidden="true" />
-              </div>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-zinc-100">
-                {data.kpis.totalMentions.toLocaleString("en-US")}
-              </p>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                <span className="font-mono text-zinc-300">
-                  {data.kpis.mentionsInRange}
-                </span>{" "}
-                in selected {range.toUpperCase()} window
-              </p>
-            </div>
-
-            <div className="rounded-md border border-line bg-surface p-4">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>Emerging & Accelerating</span>
-                <Flame className="h-4 w-4 text-emerald-500/80" aria-hidden="true" />
-              </div>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-zinc-100">
-                {data.kpis.emergingCount + data.kpis.acceleratingCount}
-              </p>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                <span className="text-emerald-400">
-                  {data.kpis.acceleratingCount} accelerating
+          {/* Single hairline-ruled metric strip (no repetitive identical cards) */}
+          <dl className="grid grid-cols-2 border-y border-line lg:grid-cols-4">
+            <div className="border-b border-r border-line py-3.5 pr-6 lg:border-b-0">
+              <dt className="text-xs text-ink-muted">Indexed mentions</dt>
+              <dd className="mt-1 flex items-baseline gap-2.5">
+                <span className="font-mono text-2xl font-medium tracking-[-0.02em] tabular-nums text-ink">
+                  {data.kpis.totalMentions.toLocaleString("en-US")}
                 </span>
-                {" · "}
-                <span className="text-sky-400">{data.kpis.emergingCount} emerging</span>
-                {data.kpis.lowSampleCount > 0 && (
-                  <> · {data.kpis.lowSampleCount} low-sample</>
-                )}
-              </p>
-            </div>
-
-            <div className="rounded-md border border-line bg-surface p-4">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>Avg Engagement Growth</span>
-                <TrendingUp className="h-4 w-4 text-zinc-600" aria-hidden="true" />
-              </div>
-              <p
-                className={`mt-2 font-mono text-2xl font-semibold tabular-nums ${
-                  data.kpis.avgEngagementGrowth >= 0
-                    ? "text-emerald-400"
-                    : "text-rose-400"
-                }`}
-              >
-                {formatSignedPct(data.kpis.avgEngagementGrowth)}
-              </p>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                Winsorized velocity across credible clusters
-              </p>
-            </div>
-
-            <div className="rounded-md border border-line bg-surface p-4">
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>Active Data Sources</span>
-                <Database className="h-4 w-4 text-zinc-600" aria-hidden="true" />
-              </div>
-              <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-zinc-100">
-                {data.kpis.activeSources}
-                <span className="text-sm font-normal text-zinc-500">
-                  {" "}
-                  / {data.kpis.totalSupportedSources}
+                <span className="font-mono text-xs tabular-nums text-ink-muted">
+                  {data.kpis.mentionsInRange} in {rangeLabel}
                 </span>
-              </p>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                {data.kpis.liveConfiguredSources} live API · CSV &amp; demo replay ready
-              </p>
+              </dd>
             </div>
-          </section>
 
-          {/* Charts row */}
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-            <section className="rounded-md border border-line bg-surface p-4 xl:col-span-8">
-              <MentionTimelineChart data={data.timeline} />
+            <div className="border-b border-line py-3.5 pl-6 pr-6 lg:border-b-0 lg:border-r">
+              <dt className="text-xs text-ink-muted">Active upward signals</dt>
+              <dd className="mt-1 flex flex-wrap items-baseline gap-2">
+                <span className="font-mono text-2xl font-medium tracking-[-0.02em] tabular-nums text-ink">
+                  {data.kpis.acceleratingCount + data.kpis.emergingCount}
+                </span>
+                <span className="text-xs text-ink-secondary">
+                  {data.kpis.acceleratingCount} accelerating, {data.kpis.emergingCount} emerging
+                </span>
+              </dd>
+            </div>
+
+            <div className="border-r border-line py-3.5 pr-6 lg:pl-6">
+              <dt className="flex items-center gap-1 text-xs text-ink-muted">
+                <span>Mean engagement shift</span>
+                <InfoHint
+                  label="Mean engagement shift definition"
+                  text="Average winsorized daily engagement velocity across clusters with sufficient sample size, relative to each cluster's smoothed baseline."
+                />
+              </dt>
+              <dd className="mt-1 flex items-baseline gap-2">
+                <span className="font-mono text-2xl font-medium tracking-[-0.02em] tabular-nums text-ink">
+                  {formatSignedPct(data.kpis.avgEngagementGrowth)}
+                </span>
+                <span className="text-xs text-ink-muted">vs baseline</span>
+              </dd>
+            </div>
+
+            <div className="py-3.5 pl-6">
+              <dt className="text-xs text-ink-muted">Source adapters</dt>
+              <dd className="mt-1 flex items-baseline gap-2">
+                <span className="font-mono text-2xl font-medium tracking-[-0.02em] tabular-nums text-ink">
+                  {data.kpis.activeSources}
+                  <span className="text-base font-normal text-ink-muted">
+                    /{data.kpis.totalSupportedSources}
+                  </span>
+                </span>
+                <span className="text-xs text-ink-muted">
+                  {data.kpis.liveConfiguredSources} live API ready
+                </span>
+              </dd>
+            </div>
+          </dl>
+
+          {/* Primary asymmetric split: momentum chart + concise executive readout & platform mix */}
+          <div className="grid grid-cols-1 gap-8 xl:grid-cols-12">
+            <section className="min-w-0 xl:col-span-8 xl:border-r xl:border-line xl:pr-8">
+              <MomentumOverviewChart
+                timeline={data.timeline}
+                topics={data.leaderboard}
+                range={range}
+              />
             </section>
 
-            <section className="rounded-md border border-line bg-surface p-4 xl:col-span-4">
-              <div className="mb-3">
-                <h2 className="text-sm font-medium text-zinc-100">
-                  Platform Distribution
-                </h2>
-                <p className="text-xs text-zinc-500">
-                  Share of mentions and weighted engagement
-                </p>
-              </div>
-              <PlatformDistributionList platforms={data.platforms} />
-            </section>
-          </div>
-
-          {/* Leaderboard + Recent Alerts */}
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-            <section className="rounded-md border border-line bg-surface xl:col-span-8">
-              <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                <div>
-                  <h2 className="text-sm font-medium text-zinc-100">
-                    Trending Topics Leaderboard
-                  </h2>
-                  <p className="text-xs text-zinc-500">
-                    Ordered by confidence-damped momentum score (0–100)
-                  </p>
+            <aside className="flex min-w-0 flex-col justify-between gap-6 xl:col-span-4">
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-medium text-ink">Executive summary</h2>
+                  <ProviderIndicator provider={data.executiveInsight.provider} />
                 </div>
+                <p className="text-[13px] font-medium leading-snug text-ink">
+                  {data.executiveInsight.payload.headline}
+                </p>
+                <p className="line-clamp-3 text-xs leading-relaxed text-ink-secondary">
+                  {data.executiveInsight.payload.momentumExplanation}
+                </p>
                 <Link
-                  href="/trends"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:underline"
+                  href="/ai-intelligence"
+                  className="inline-flex items-center gap-1 pt-0.5 text-xs font-medium text-signal hover:underline"
                 >
-                  Explore all
-                  <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  Open full brief
+                  <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
                 </Link>
               </div>
 
-              {data.leaderboard.length === 0 ? (
-                <div className="p-4">
-                  <EmptyState
-                    title="No topics match this origin filter"
-                    description="Switch back to All origins, import a CSV file, or configure live YouTube/Reddit API credentials in Settings."
-                  />
+              <div className="border-t border-line pt-4">
+                <div className="mb-2.5 flex items-baseline justify-between">
+                  <h2 className="text-xs font-medium text-ink-muted">
+                    Platform coverage ({rangeLabel})
+                  </h2>
                 </div>
-              ) : (
-                <div
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Trending topics leaderboard table"
-                  className="table-scroll"
-                >
-                  <table className="w-full min-w-[650px] border-collapse text-left text-xs">
-                    <caption className="sr-only">
-                      Ranked list of detected topics with lifecycle stage, trend score, growth velocity, confidence, and sparkline
-                    </caption>
-                    <thead>
-                      <tr className="border-b border-line bg-shell/60 text-[11px] font-medium text-zinc-400">
-                        <th scope="col" className="w-9 px-3 py-2">
-                          #
-                        </th>
-                        <th scope="col" className="min-w-[210px] px-2.5 py-2">
-                          Topic
-                        </th>
-                        <th scope="col" className="px-2.5 py-2">
-                          Lifecycle
-                        </th>
-                        <th scope="col" className="px-2.5 py-2">
-                          Score
-                        </th>
-                        <th scope="col" className="px-2.5 py-2 text-right">
-                          Velocity
-                        </th>
-                        <th scope="col" className="px-2 py-2 text-right">
-                          Conf.
-                        </th>
-                        <th scope="col" className="whitespace-nowrap px-2.5 py-2 text-right">
-                          Rec / Tot
-                        </th>
-                        <th scope="col" className="px-3 py-2 text-right">
-                          Trend
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {data.leaderboard.map((topic, index) => (
-                        <tr
-                          key={topic.id}
-                          className="transition-colors hover:bg-surface-hover/80"
-                        >
-                          <td className="px-3 py-2 font-mono text-[11px] tabular-nums text-zinc-500">
-                            {String(index + 1).padStart(2, "0")}
-                          </td>
-                          <th scope="row" className="px-2.5 py-2 font-normal">
-                            <Link
-                              href={`/trends/${topic.id}`}
-                              className="group block space-y-0.5"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate font-medium text-zinc-100 group-hover:text-emerald-300">
-                                  {topic.name}
-                                </span>
-                                <OriginMixPills origins={topic.origins} />
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-                                <span>{topic.category}</span>
-                                <span>·</span>
-                                <span
-                                  title={topic.platforms
-                                    .map((p) => platformLabel(p.platform))
-                                    .join(", ")}
-                                >
-                                  {topic.platformCount} source{topic.platformCount === 1 ? "" : "s"}
-                                </span>
-                                <QualityFlagPills flags={topic.breakdown.flags} />
-                              </div>
-                            </Link>
-                          </th>
-                          <td className="whitespace-nowrap px-2.5 py-2">
-                            <LifecycleBadge stage={topic.lifecycle} />
-                          </td>
-                          <td className="px-2.5 py-2">
-                            <ScoreBar score={topic.trendScore} compact />
-                          </td>
-                          <td
-                            className={`whitespace-nowrap px-2.5 py-2 text-right font-mono tabular-nums ${
-                              topic.growthVelocity > 15
-                                ? "text-emerald-400"
-                                : topic.growthVelocity < -10
-                                  ? "text-rose-400"
-                                  : "text-zinc-300"
-                            }`}
-                          >
-                            {formatSignedPct(topic.growthVelocity)}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2 text-right font-mono tabular-nums text-zinc-300">
-                            {Math.round(topic.confidence)}%
-                          </td>
-                          <td className="whitespace-nowrap px-2.5 py-2 text-right font-mono tabular-nums text-zinc-400">
-                            <span className="text-zinc-200">{topic.recentMentions}</span>/
-                            {formatCompact(topic.mentionCount)}
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="flex justify-end">
-                              <Sparkline
-                                values={topic.timeseries.slice(-24).map((p) => p.mentions)}
-                                stage={topic.lifecycle}
-                                width={76}
-                                height={22}
-                                label={`${topic.name} 24-day mention trajectory`}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
+                <PlatformShareList platforms={data.platforms} showEngagement />
+              </div>
+            </aside>
+          </div>
 
-            <section className="flex flex-col rounded-md border border-line bg-surface xl:col-span-4">
-              <div className="flex items-center justify-between border-b border-line px-4 py-3">
-                <div className="flex items-center gap-2">
-                  <Bell className="h-4 w-4 text-zinc-500" aria-hidden="true" />
-                  <h2 className="text-sm font-medium text-zinc-100">Recent Alerts</h2>
-                  {data.unacknowledgedAlerts > 0 && (
-                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
-                      {data.unacknowledgedAlerts} open
-                    </span>
-                  )}
+          {/* Centerpiece full-width ranked trends table */}
+          <section className="border-t border-line pt-5">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <h2 className="text-sm font-medium text-ink">Ranked emerging topics</h2>
+                <span className="text-xs text-ink-muted">
+                  Ordered by confidence-damped momentum score
+                  {data.kpis.lowSampleCount > 0 &&
+                    ` · ${data.kpis.lowSampleCount} low-sample cluster damped`}
+                </span>
+              </div>
+              <Link
+                href="/trends"
+                className="inline-flex items-center gap-1 text-xs font-medium text-ink-secondary hover:text-ink"
+              >
+                Compare &amp; filter all
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+              </Link>
+            </div>
+
+            {topMovers.length === 0 ? (
+              <EmptyState
+                title="No topics match this origin filter"
+                description="Switch back to All origins, import a CSV export, or add live YouTube and Reddit API credentials."
+              />
+            ) : (
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Ranked emerging topics"
+                className="table-scroll"
+              >
+                <table className="w-full min-w-[820px] border-collapse text-left text-xs">
+                  <caption className="sr-only">
+                    Ranked list of tracked topics with lifecycle stage, trend score, growth velocity, confidence, platform coverage, volume, origin, and sparkline
+                  </caption>
+                  <thead>
+                    <tr className="border-b border-line text-xs font-medium text-ink-muted">
+                      <th scope="col" className="w-9 py-2.5 pr-2 font-medium">
+                        #
+                      </th>
+                      <th scope="col" className="py-2.5 pr-4 font-medium">
+                        Topic
+                      </th>
+                      <th scope="col" className="py-2.5 pr-4 font-medium">
+                        Stage
+                      </th>
+                      <th scope="col" className="py-2.5 pr-4 font-medium">
+                        <span className="inline-flex items-center gap-1">
+                          Score
+                          <InfoHint
+                            label="Trend score formula"
+                            text="Weighted 6-factor score (0–100) multiplied by Bayesian confidence damping and any spike-decay penalty."
+                          />
+                        </span>
+                      </th>
+                      <th scope="col" className="py-2.5 pr-4 text-right font-medium">
+                        Velocity
+                      </th>
+                      <th scope="col" className="py-2.5 pr-4 text-right font-medium">
+                        Confidence
+                      </th>
+                      <th scope="col" className="py-2.5 pr-4 font-medium">
+                        Sources
+                      </th>
+                      <th scope="col" className="whitespace-nowrap py-2.5 pr-4 text-right font-medium">
+                        Recent / total
+                      </th>
+                      <th scope="col" className="py-2.5 pr-4 font-medium">
+                        Origin
+                      </th>
+                      <th scope="col" className="py-2.5 text-right font-medium">
+                        Trajectory
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line-subtle">
+                    {topMovers.map((topic, index) => (
+                      <tr
+                        key={topic.id}
+                        className="group transition-colors hover:bg-surface"
+                      >
+                        <td className="py-3 pr-2 font-mono text-xs tabular-nums text-ink-muted">
+                          {index + 1}
+                        </td>
+                        <th scope="row" className="py-3 pr-4 font-normal">
+                          <Link
+                            href={`/trends/${topic.id}`}
+                            className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5"
+                          >
+                            <span className="font-medium text-ink group-hover:text-signal">
+                              {topic.name}
+                            </span>
+                            <span className="text-xs text-ink-muted">
+                              {topic.category}
+                            </span>
+                            <QualityNotes flags={topic.breakdown.flags} />
+                          </Link>
+                        </th>
+                        <td className="py-3 pr-4">
+                          <LifecycleIndicator stage={topic.lifecycle} />
+                        </td>
+                        <td className="py-3 pr-4">
+                          <ScoreMeter score={topic.trendScore} stage={topic.lifecycle} />
+                        </td>
+                        <td className="py-3 pr-4 text-right">
+                          <MetricDelta value={topic.growthVelocity} unit="pct" />
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-4 text-right font-mono tabular-nums text-ink-secondary">
+                          {Math.round(topic.confidence)}%
+                        </td>
+                        <td className="py-3 pr-4">
+                          <PlatformCoverage platforms={topic.platforms} />
+                        </td>
+                        <td className="whitespace-nowrap py-3 pr-4 text-right font-mono tabular-nums text-ink-muted">
+                          <span className="text-ink-secondary">{topic.recentMentions}</span>
+                          {" / "}
+                          {formatCompact(topic.mentionCount)}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <OriginCompactTag origins={topic.origins} />
+                        </td>
+                        <td className="py-3">
+                          <div className="flex justify-end">
+                            <Sparkline
+                              values={topic.timeseries.slice(-28).map((p) => p.mentions)}
+                              stage={topic.lifecycle}
+                              width={80}
+                              height={22}
+                              label={`${topic.name} 28-day trajectory`}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {/* Supporting operational split: recent alerts + recommended investigations */}
+          <div className="grid grid-cols-1 gap-8 border-t border-line pt-6 xl:grid-cols-12">
+            <section className="xl:col-span-7">
+              <div className="mb-3 flex items-baseline justify-between gap-2">
+                <div className="flex items-baseline gap-2">
+                  <h2 className="text-sm font-medium text-ink">Recent alerts</h2>
+                  <span className="font-mono text-xs tabular-nums text-ink-muted">
+                    {data.unacknowledgedAlerts} open
+                  </span>
                 </div>
                 <Link
                   href="/alerts"
-                  className="text-xs font-medium text-emerald-400 hover:underline"
+                  className="text-xs font-medium text-ink-secondary hover:text-ink"
                 >
-                  Configure
+                  Manage rules
                 </Link>
               </div>
 
               {data.recentAlerts.length === 0 ? (
-                <div className="p-4">
-                  <EmptyState
-                    title="No alerts triggered"
-                    description="Run Demo Replay or adjust threshold rules on the Alerts page."
-                  />
-                </div>
+                <p className="py-6 text-xs text-ink-muted">
+                  No alerts triggered. Use Replay in the top bar or lower a threshold in Alerts.
+                </p>
               ) : (
-                <ul className="divide-y divide-line flex-1">
-                  {data.recentAlerts.map((alert) => (
+                <ul className="divide-y divide-line-subtle">
+                  {data.recentAlerts.slice(0, 4).map((alert) => (
                     <li
                       key={alert.id}
-                      className={`px-4 py-3 transition-colors hover:bg-surface-hover/60 ${
-                        alert.acknowledged ? "opacity-60" : ""
+                      className={`flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5 text-xs ${
+                        alert.acknowledged ? "opacity-55" : ""
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <SeverityBadge severity={alert.severity} />
-                        <span className="font-mono text-[10px] text-zinc-500">
-                          {formatShortDate(alert.triggeredAt)}
-                        </span>
+                      <div className="flex min-w-0 flex-1 items-baseline gap-3">
+                        <SeverityIndicator severity={alert.severity} />
+                        <div className="min-w-0">
+                          <Link
+                            href={`/trends/${alert.topicId}`}
+                            className="font-medium text-ink hover:text-signal"
+                          >
+                            {alert.ruleName}
+                          </Link>
+                          <p className="mt-0.5 text-ink-secondary">{alert.message}</p>
+                        </div>
                       </div>
-                      <Link
-                        href={`/trends/${alert.topicId}`}
-                        className="mt-1.5 block text-xs font-medium text-zinc-100 hover:text-emerald-300"
-                      >
-                        {alert.ruleName}
-                      </Link>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-zinc-400">
-                        {alert.message}
-                      </p>
-                      <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-zinc-500">
-                        {alert.originSummary.includes("simulated") && (
-                          <OriginBadge origin="simulated" compact />
-                        )}
-                        {alert.originSummary.includes("imported") && (
-                          <OriginBadge origin="imported" compact />
-                        )}
-                        {alert.originSummary.includes("live") && (
-                          <OriginBadge origin="live" compact />
-                        )}
-                        <span>{alert.originSummary}</span>
-                      </div>
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-ink-muted">
+                        {formatShortDate(alert.triggeredAt)}
+                      </span>
                     </li>
                   ))}
                 </ul>
               )}
             </section>
-          </div>
 
-          {/* Executive AI Summary */}
-          <section className="rounded-md border border-line bg-surface p-4">
-            <InsightPanel
-              insight={data.executiveInsight}
-              title="AI Executive Summary"
-              regenerating={regenerating}
-              onRegenerate={handleRegenerateExecutive}
-            />
-          </section>
+            <section className="xl:col-span-5 xl:border-l xl:border-line xl:pl-8">
+              <div className="mb-3 flex items-baseline justify-between gap-2">
+                <h2 className="text-sm font-medium text-ink">Recommended next checks</h2>
+                <Link
+                  href="/reports"
+                  className="text-xs font-medium text-ink-secondary hover:text-ink"
+                >
+                  Open report
+                </Link>
+              </div>
+              <ul className="divide-y divide-line-subtle">
+                {data.executiveInsight.payload.opportunities.slice(0, 3).map((item, i) => (
+                  <li
+                    key={i}
+                    className="py-2.5 text-xs leading-relaxed text-ink-secondary"
+                  >
+                    {item}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
         </>
       ) : null}
     </div>

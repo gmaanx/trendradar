@@ -1,32 +1,36 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
-import { AppShell } from "@/components/AppShell";
+import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import "@/components/arc/foundation.css";
 import "./globals.css";
+import { AppShell } from "@/components/AppShell";
+import { MotionProvider } from "@/components/MotionProvider";
 
-const inter = Inter({
+const plexSans = IBM_Plex_Sans({
   subsets: ["latin"],
-  variable: "--font-inter",
+  weight: ["400", "500", "600"],
+  variable: "--font-plex-sans",
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const plexMono = IBM_Plex_Mono({
   subsets: ["latin"],
-  variable: "--font-jetbrains-mono",
+  weight: ["400", "500"],
+  variable: "--font-plex-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: {
     default: "TrendRadar — Emerging Trend Intelligence",
-    template: "%s | TrendRadar",
+    template: "%s · TrendRadar",
   },
   description:
-    "Social listening and emerging trend discovery platform with explainable momentum scoring, modular source adapters, and grounded AI intelligence.",
+    "Social listening and early-momentum discovery platform with explainable trend scoring, modular source adapters, and grounded intelligence briefs.",
 };
 
 export const viewport: Viewport = {
   colorScheme: "dark",
-  themeColor: "#09090b",
+  themeColor: "#0b0d0f",
 };
 
 export default function RootLayout({
@@ -35,9 +39,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} dark`}>
-      <body className="font-sans bg-canvas text-zinc-100 antialiased">
-        <AppShell>{children}</AppShell>
+    <html
+      lang="en"
+      data-theme="dark"
+      className={`${plexSans.variable} ${plexMono.variable}`}
+    >
+      <body className="bg-canvas font-sans text-ink antialiased">
+        <MotionProvider>
+          <AppShell>{children}</AppShell>
+        </MotionProvider>
       </body>
     </html>
   );

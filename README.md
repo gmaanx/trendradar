@@ -24,6 +24,25 @@ Captured directly from the running production build (`next start`) in Chromium v
 | --- | --- |
 | ![AI Intelligence](portfolio/05-ai-intelligence.png) | ![Alerts and Reports](portfolio/06-alerts-and-reports.png) |
 
+| Settings (`1440×900`) |
+| --- |
+| ![Settings](portfolio/07-settings.png) |
+
+<details>
+<summary>Before &amp; after UI redesign comparison (v1 baselines archived in <code>portfolio/before/</code>)</summary>
+
+| View | Before (v1) | After (v2) |
+| --- | --- | --- |
+| Overview (`1440×900`) | ![Overview before](portfolio/before/01-overview.png) | ![Overview after](portfolio/01-overview.png) |
+| Trend Discovery (`1440×900`) | ![Discovery before](portfolio/before/02-trend-discovery.png) | ![Discovery after](portfolio/02-trend-discovery.png) |
+| Trend Details (`1440×900`) | ![Details before](portfolio/before/03-trend-details.png) | ![Details after](portfolio/03-trend-details.png) |
+| Social Monitoring (`1440×900`) | ![Monitoring before](portfolio/before/04-social-monitoring.png) | ![Monitoring after](portfolio/04-social-monitoring.png) |
+| AI Intelligence (`1440×900`) | ![AI before](portfolio/before/05-ai-intelligence.png) | ![AI after](portfolio/05-ai-intelligence.png) |
+| Alerts &amp; Reports (`1920×1080`) | ![Alerts & Reports before](portfolio/before/06-alerts-and-reports.png) | ![Alerts & Reports after](portfolio/06-alerts-and-reports.png) |
+| Settings (`1440×900`) | ![Settings before](portfolio/before/before-07-settings.png) | ![Settings after](portfolio/07-settings.png) |
+
+</details>
+
 ---
 
 ## End-to-End Architecture
@@ -64,23 +83,28 @@ Captured directly from the running production build (`next start`) in Chromium v
 
 ```text
 trendradar/
+├── components.json              # shadcn registry config pointing @uiarc to uiarc.dev
 ├── portfolio/                   # Actual Playwright screenshots (1440×900 & 1920×1080)
+│   └── before/                  # Archived v1 baseline screenshots for before/after comparison
 ├── src/
 │   ├── app/
 │   │   ├── api/                 # 17 Node.js runtime REST endpoints (health, overview, trends,
 │   │   │                        #   posts, sources, collect/sync, collect/csv, demo/replay,
 │   │   │                        #   demo/reset, ai/insights, alerts, alerts/rules, reports, settings)
-│   │   ├── ai-intelligence/     # Grounded executive & per-topic intelligence studio
-│   │   ├── alerts/              # Rule builder, active rules, alert history
-│   │   ├── monitoring/          # Adapters, CSV import, run logs, incoming post feed
-│   │   ├── reports/             # Report generator, CSV export, @media print layout
-│   │   ├── settings/            # Scoring weights, windows, AI mode, collector queries, demo controls
-│   │   ├── trends/              # Trend Discovery grid/table + [id] Trend Details
-│   │   ├── globals.css          # Dark charcoal theme tokens + @media print rules
-│   │   ├── icon.svg             # TrendRadar radar SVG favicon
-│   │   ├── layout.tsx           # Root layout (Inter + JetBrains Mono + AppShell)
+│   │   ├── ai-intelligence/     # Two-pane research desk for grounded executive & topic memos
+│   │   ├── alerts/              # Split triage console, rules ledger, New Rule dialog, alert history
+│   │   ├── monitoring/          # Adapter health ledger, CSV import dialog, run rail, post feed
+│   │   ├── reports/             # Editorial briefing sheet, CSV export, @media print layout
+│   │   ├── settings/            # Two-column grouped scoring weights, windows, AI & collector config
+│   │   ├── trends/              # Ranking-table-first Trend Discovery (+ Cards) & [id] dossier
+│   │   ├── globals.css          # Obsidian-slate tokens, UIArc overrides, @media print rules
+│   │   ├── icon.svg             # Flat obsidian-slate & mineral teal radar SVG favicon
+│   │   ├── layout.tsx           # Root layout (IBM Plex Sans/Mono, MotionProvider, AppShell)
 │   │   └── page.tsx             # Overview dashboard (no marketing landing page)
-│   ├── components/              # AppShell, Badges, Charts (Recharts), InsightPanel, Sparkline, States
+│   ├── components/
+│   │   ├── arc/                 # 9 selective free/MIT UIArc components + foundation/motion tokens
+│   │   └── *.tsx                # AppShell, Indicators, Charts (Recharts), InsightPanel,
+│   │                            #   MotionProvider, Sparkline, States
 │   └── lib/
 │       ├── ai/service.ts        # Grounded Gemini / OpenAI / deterministic Rule-Based synthesis
 │       ├── collectors/          # Adapter interface, HTTP retry/rate-limit, normalize, YouTube,
@@ -88,7 +112,7 @@ trendradar/
 │       ├── db/                  # node:sqlite connection/schema + typed repository layer
 │       ├── engine/              # TF-IDF keywords, hybrid clustering, trend scoring, alert eval
 │       ├── services/            # Ingestion pipeline & intelligence report / CSV builder
-│       ├── format.ts            # Shared number, date, and platform formatters
+│       ├── format.ts            # Shared number, typographic-minus, date & platform formatters
 │       └── types.ts             # Shared TypeScript interfaces and weight normalization
 ├── tests/                       # Vitest unit & integration suites
 ├── .env.example                 # Documented environment variable template
@@ -98,11 +122,22 @@ trendradar/
 ### Technology Stack
 
 - **Framework:** Next.js 16.5 (App Router, Turbopack), React 19, TypeScript (`strict: true`)
-- **Styling:** Tailwind CSS v4 (refined dark charcoal `#09090b` / `#111114` surfaces, hairline borders, restrained emerald `#10b981` accents, print stylesheet)
-- **Charts & Icons:** Recharts (area, stacked bar, composed bar+line), inline SVG sparklines, Lucide React
+- **Styling & UI Primitives:** Tailwind CSS v4 (obsidian-slate `#0b0d0f` / `#13171b` surfaces, hairline dividers, restrained mineral teal `#52bfb2` signal accent, print stylesheet), `IBM Plex Sans` + `IBM Plex Mono`, selective free/MIT [UIArc](https://uiarc.dev) components (`motion` + Radix primitives)
+- **Charts & Icons:** Recharts (area, multi-line, stacked bar, composed bar+line), inline SVG sparklines, Lucide React
 - **Persistence:** SQLite via Node.js built-in `node:sqlite` (`DatabaseSync`, WAL mode, foreign keys) — zero native C++ build toolchain required
 - **Validation & Testing:** Zod, Vitest
 - **Optional AI:** `@google/genai` (Gemini Interactions API, default `gemini-4-hydrogen`) or OpenAI Chat Completions REST API (default `gpt-4o-mini`), falling back to deterministic rule-based analysis
+
+### UI Design System & UIArc Integration
+
+The interface follows a **quiet institutional intelligence** aesthetic without marketing chrome, glowing gradients, nested card stacks, or indiscriminate badge clutter:
+
+- **Palette & Typography:** Obsidian-slate neutral ramp (`#0b0d0f` canvas, `#0f1215` rail, `#13171b` surface, `#1a2027` raised), hairline separators, chalk-ivory primary CTA buttons, restrained mineral teal (`#52bfb2`) signal accent, and `IBM Plex Sans` paired with `IBM Plex Mono` (`tabular-nums` and typographic minus `−`).
+- **Non-Judgmental Semantic Encoding:** Lifecycle and directional states avoid blanket green/red polarity — `Accelerating` (`#52bfb2`), `Emerging` (`#7ba8d4`), `Established` (`#8d97a2`), and `Declining` (`#c89a64` warm ochre). Crimson (`#d46b6b`) is reserved strictly for actual errors and critical alerts.
+- **Purpose-Built Layouts:** Each route uses a structure suited to its workflow — Overview opens with a hairline 4-column metric strip, asymmetric `8/4` momentum chart + executive summary/platform mix, and full-width ranked table; Trend Discovery defaults to a sortable comparison table (with optional Cards view); Trend Details reads as an analytical dossier; Social Monitoring presents a compact adapter health ledger with dimmed `Planned` stubs and an `8/4` feed/runs split; AI Intelligence is a two-pane sticky-index research desk; Alerts pairs a switch-controlled rules ledger with a triage feed and `New rule` dialog; Reports renders a centered editorial briefing sheet with a white-paper `@media print` stylesheet; Settings uses a 2-column hairline configuration form.
+- **Motion & Accessibility:** Built around dark-mode, responsive-table, and keyboard accessibility practices informed by **Modern Web Guidance** — `MotionProvider` enforces `<MotionConfig reducedMotion="user">`, loading skeletons stop shimmering under `prefers-reduced-motion`, a skip-to-content link and `:focus-visible` outlines support keyboard traversal, sortable headers expose `aria-sort`, and wide tables scroll inside focusable regions without page overflow.
+- **Selective UIArc Components (0 Pro items):** Installed via the official shadcn `@uiarc` registry (`https://uiarc.dev/r/{name}.json`) into `src/components/arc/`: `arc-foundation`, `arc-motion-tokens`, `button`, `segmented-control`, `tabs`, `dialog`, `tooltip`, `switch`, `select`, `dropdown-menu`, and `slider`. Default UIArc consumer radii and heights are overridden in `globals.css` (imported after `foundation.css`), and an optional `hideLabel` prop was added to `select.tsx`.
+  - *Upstream registry patch note:* Payloads fetched from the live `@uiarc` registry had `.filter(Boolean).join(" ")` minified to `.filter(Boolean).join("")` across 7 TSX files (`button`, `dialog`, `dropdown-menu`, `select`, `slider`, `switch`, `tabs`) and `event.key === " "` minified to `""` in `switch.tsx`. Both whitespace bugs were restored locally (while preserving intentional `node.map(labelKey).join("")` in `button.tsx`).
 
 ---
 
@@ -253,13 +288,13 @@ The deterministic baseline (`src/lib/collectors/demo.ts`, Mulberry32 PRNG seed `
 
 ### Demo Replay Controls
 
-Click **Replay Demo +1d** in the sticky top bar (or in **Settings**) to sequentially advance through 3 deterministic daily batches:
+Open the **Replay · 0/3** dropdown menu in the sticky top bar (or use **Settings**) and select **Advance demo +1 day** to sequentially step through 3 deterministic daily batches (the same menu also offers **Sync live API sources** and **Reset demo to baseline**):
 
 1. **Batch 1 (`2026-12-14`):** *MCP Server Security* surges across 3 platforms; a brand-new cluster (*Solid-State Micro-Coolers*) breaks out; 2 intentional duplicates are rejected; new alerts trigger.
 2. **Batch 2 (`2026-12-15`):** *Sodium-Ion Home Batteries* inflects further; *Solid-State Micro-Coolers* expands across YouTube, Reddit, and Community; 2 intentional duplicates rejected.
 3. **Batch 3 (`2026-12-16`):** *Solid-State Micro-Coolers* and *Local-First AI Coding Agents* climb further; 1 intentional duplicate rejected.
 
-Click **Reset Demo** (top bar after Batch 3, or in **Settings**) to wipe simulated records and restore Step 0 cleanly while preserving imported CSV data and alert rules.
+Select **Reset demo to baseline** in the top-bar **Replay** menu (or **Reset demo** in **Settings**) to wipe simulated records and restore Step 0 cleanly while preserving imported CSV data and alert rules.
 
 ---
 
@@ -269,12 +304,12 @@ All checks below were executed directly against this repository after the final 
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Automated unit & integration tests | `npm test` (`vitest run`) | **Pass** — 3 test files, **18 / 18 tests passed** (`2.65s`) |
+| Automated unit & integration tests | `npm test` (`vitest run`) | **Pass** — 3 test files, **18 / 18 tests passed** (`2.20s`) |
 | TypeScript strict check | `npm run typecheck` (`tsc --noEmit`) | **Pass** — 0 errors |
 | ESLint (Next.js core-web-vitals + TS) | `npm run lint` (`eslint .`) | **Pass** — 0 errors, 0 warnings |
-| Production build | `npm run build` (`next build`) | **Pass** — compiled in `1.1s`, 27 routes generated |
-| Live API smoke test | Node fetch suite vs `http://localhost:3000` | **Pass** — verified all 8 page routes (`HTTP 200`), sorting/filtering, missing-credential sync (`skipped`, 0 crash), CSV import (`3 inserted`, re-import `3 deduplicated`), Replay Step 1 (`18 inserted`, `2 deduplicated`, `9 new alerts`, *Solid-State Micro-Coolers* added), alert rule create/delete, settings save/restore, CSV report export, and rule-based AI synthesis |
-| Browser & persistence verification | Playwright Chromium against production server | **Pass** — visited all 8 views at `1440×900`, confirmed Settings `recentDays=5` persisted across full page reload and restored to `7`, clicked Replay Demo +1d (`336 → 354 Simulated`), captured all 6 screenshots, **0 console errors, 0 warnings** |
+| Production build | `npm run build` (`next build`) | **Pass** — compiled in `1.2s` (`1230ms`), TypeScript `6.0s`, 27 routes generated |
+| Live API smoke test | Node fetch suite vs `http://localhost:3000` | **Pass** — verified all 8 page routes (`HTTP 200`), sorting/filtering, missing-credential sync (`skipped`, 0 crash), CSV import (`3 inserted`, re-import `3 deduplicated`), Replay Step 1 (`18 inserted`, `2 deduplicated`, `9 new alerts`, *Solid-State Micro-Coolers* added), alert rule create/delete, settings save/restore, CSV report export (`10` lines), and rule-based AI synthesis |
+| Browser, responsive & interaction QA | Playwright Chromium against production server | **Pass** — visited all 8 views at `1440×900` (and `960×1080` for composite); **0 horizontal overflows** across all 8 routes × 5 viewports (`1440`, `1280`, `1024`, `768`, `390` px); verified chart hover tooltip, `Top topics` (4 lines) switch, keyboard controls (`Tab` skip link + mineral teal outline, `SegmentedControl` & `Tabs` `ArrowRight`, `Dialog` `Escape`, `Switch` `Space`), mobile nav drawer at `390px`, empty state & filter reset, `aria-sort`, `Table`/`Cards` toggle, Replay advance (`336 → 354 simulated`) & reset, Settings `recentDays=5` persistence across reload (restored to `7`), simulated HTTP `500` error banner + retry skeleton (`9` `.tr-skeleton` blocks) + recovery, and all 7 updated screenshots; **0 console errors, 0 warnings** during normal flows |
 
 > **Honest verification caveat:** Live external calls to YouTube Data API v3, Reddit OAuth2, Gemini API, and OpenAI API were **not** exercised against remote third-party servers because no external API credentials were supplied. Their adapter error/missing-credential paths and fallback behavior were verified instead.
 

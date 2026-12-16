@@ -1,28 +1,50 @@
 "use client";
 
-import { AlertCircle, Inbox, RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw } from "lucide-react";
+import { Button } from "@/components/arc/button/button";
+
+export function LoadingRows({
+  rows = 5,
+  label = "Loading data",
+}: {
+  rows?: number;
+  label?: string;
+}) {
+  return (
+    <div className="space-y-3 py-4" role="status" aria-label={label}>
+      <div className="tr-skeleton h-4 w-44" />
+      <div className="space-y-2 pt-1">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div
+            key={i}
+            className="tr-skeleton h-9 w-full"
+            style={{ opacity: Math.max(0.35, 1 - i * 0.11) }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function LoadingPanel({
   rows = 4,
-  label = "Loading analytics...",
+  label = "Loading panel",
 }: {
   rows?: number;
   label?: string;
 }) {
   return (
     <div
-      className="space-y-3 rounded-md border border-line bg-surface p-4"
+      className="border-t border-line py-4"
       role="status"
       aria-label={label}
     >
-      <div className="h-4 w-40 animate-pulse rounded bg-zinc-800" />
-      {Array.from({ length: rows }).map((_, i) => (
-        <div
-          key={i}
-          className="h-9 w-full animate-pulse rounded bg-zinc-900/90"
-          style={{ opacity: 1 - i * 0.12 }}
-        />
-      ))}
+      <div className="tr-skeleton mb-3 h-4 w-36" />
+      <div className="space-y-2">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div key={i} className="tr-skeleton h-8 w-full" />
+        ))}
+      </div>
     </div>
   );
 }
@@ -37,21 +59,17 @@ export function ErrorBanner({
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-danger/35 bg-danger/10 px-4 py-3 text-xs text-ink"
     >
       <div className="flex items-center gap-2">
-        <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+        <AlertCircle className="h-4 w-4 shrink-0 text-danger" strokeWidth={1.6} aria-hidden="true" />
         <span>{message}</span>
       </div>
       {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="inline-flex items-center gap-1.5 rounded border border-rose-500/40 bg-rose-950/60 px-2.5 py-1 font-medium text-rose-100 hover:bg-rose-900/60"
-        >
-          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+        <Button variant="secondary" size="sm" onClick={onRetry}>
+          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
           Retry
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -67,10 +85,11 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-line-strong bg-surface/50 px-6 py-12 text-center">
-      <Inbox className="mb-2.5 h-6 w-6 text-zinc-600" aria-hidden="true" />
-      <p className="text-sm font-medium text-zinc-200">{title}</p>
-      <p className="mt-1 max-w-md text-xs text-zinc-500">{description}</p>
+    <div className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-line px-6 py-12 text-center">
+      <p className="text-sm font-medium text-ink">{title}</p>
+      <p className="mt-1 max-w-md text-xs leading-relaxed text-ink-muted">
+        {description}
+      </p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );

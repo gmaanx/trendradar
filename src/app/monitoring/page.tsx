@@ -1,18 +1,32 @@
 "use client";
 
 import {
+  ArrowUpRight,
   Download,
-  ExternalLink,
   RefreshCw,
   Search,
   Upload,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/arc/button/button";
+import {
+  Dialog,
+  DialogContent,
+} from "@/components/arc/dialog/dialog";
+import { Select } from "@/components/arc/select/select";
 import { DATA_CHANGED_EVENT, notifyDataChanged } from "@/components/AppShell";
-import { OriginBadge, RunStatusBadge } from "@/components/Badges";
-import { EmptyState, ErrorBanner, LoadingPanel } from "@/components/States";
-import { formatCompact, formatDateTimeUtc, platformLabel } from "@/lib/format";
+import {
+  OriginIndicator,
+  RunStatusIndicator,
+} from "@/components/Indicators";
+import { EmptyState, ErrorBanner, LoadingRows } from "@/components/States";
+import {
+  formatCompact,
+  formatDateTimeUtc,
+  formatTimeShortUtc,
+  platformLabel,
+} from "@/lib/format";
 import type {
   AdapterStatus,
   CollectionRun,
@@ -53,7 +67,7 @@ export default function SocialMonitoringPage() {
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Social Monitoring | TrendRadar";
+    document.title = "Social monitoring · TrendRadar";
   }, []);
 
   const loadSources = useCallback(async () => {
@@ -85,7 +99,9 @@ export default function SocialMonitoringPage() {
     try {
       await Promise.all([loadSources(), loadPosts()]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load monitoring data");
+      setError(
+        err instanceof Error ? err.message : "Failed to load monitoring data",
+      );
     } finally {
       setLoading(false);
     }
@@ -125,9 +141,9 @@ export default function SocialMonitoringPage() {
       }
       const summary = (json.runs ?? [])
         .map((r) => `${platformLabel(r.source)}: ${r.status}`)
-        .join(" · ");
+        .join(", ");
       setSyncMessage(
-        `Sync completed (${summary}). Inserted ${json.totalInserted ?? 0}, deduplicated ${json.totalDeduplicated ?? 0}. See collection logs below for details.`,
+        `Sync finished (${summary}). ${json.totalInserted ?? 0} inserted, ${json.totalDeduplicated ?? 0} deduplicated.`,
       );
       await loadAll();
       notifyDataChanged();
@@ -183,221 +199,289 @@ export default function SocialMonitoringPage() {
   };
 
   const topicNameMap = new Map((postsData?.topics ?? []).map((t) => [t.id, t.name]));
+  const supportedAdapters = (sources?.adapters ?? []).filter((a) => a.supported);
+  const stubAdapters = (sources?.adapters ?? []).filter((a) => !a.supported);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-zinc-100">
-            Social Monitoring &amp; Ingestion
+          <h1 className="text-xl font-medium tracking-[-0.02em] text-ink">
+            Social monitoring
           </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Last successful synchronization:{" "}
-            <span className="font-mono text-zinc-300">
-              {sources?.lastSync
-                ? `${formatDateTimeUtc(sources.lastSync.finishedAt)} (${sources.lastSync.source})`
-                : "None yet"}
-            </span>
+          <p className="mt-1 text-xs text-ink-muted">
+            Adapter health, ingestion logs, and normalized incoming records
+            {sources?.lastSync && (
+              <>
+                {" · "}last sync{" "}
+                <span className="font-mono text-ink-secondary">
+                  {formatDateTimeUtc(sources.lastSync.finishedAt)}
+                </span>{" "}
+                ({sources.lastSync.source})
+              </>
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setCsvOpen((v) => !v)}
-            aria-expanded={csvOpen}
-            className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-surface-hover"
-          >
-            <Upload className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+          <Button variant="secondary" size="sm" onClick={() => setCsvOpen(true)}>
+            <Upload className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
             Import CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => handleManualSync("all")}
-            disabled={syncing}
-            className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            loading={syncing}
+            onClick={() => void handleManualSync("all")}
           >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            {syncing ? "Syncing..." : "Manual Sync (Live APIs)"}
-          </button>
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+            Sync live APIs
+          </Button>
         </div>
       </div>
 
       {syncMessage && (
         <div
           role="status"
-          className="rounded-md border border-line-strong bg-surface px-3.5 py-2.5 text-xs text-zinc-200"
+          className="rounded-[8px] border border-line bg-surface px-4 py-2.5 text-xs text-ink-secondary"
         >
           {syncMessage}
         </div>
       )}
 
-      {csvOpen && (
-        <section className="space-y-3 rounded-md border border-sky-500/30 bg-surface p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-medium text-zinc-100">
-                Import Historical Social CSV
-              </h2>
-              <p className="text-xs text-zinc-500">
-                Imported records are normalized, deduplicated by platform:post_id and content hash, tagged{" "}
-                <span className="font-mono text-sky-300">IMPORTED</span>, and immediately clustered.
-              </p>
-            </div>
-            <a
-              href="/api/collect/csv/template"
-              download
-              className="inline-flex items-center gap-1.5 rounded border border-line-strong bg-shell px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-surface-hover"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              Download sample CSV
-            </a>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <label
-              htmlFor="csv-file-input"
-              className="inline-flex cursor-pointer items-center gap-2 rounded border border-dashed border-line-strong bg-shell px-3 py-2 text-xs text-zinc-300 hover:border-sky-500/50"
-            >
-              <Upload className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-              <span>Choose .csv file (max 2 MB)</span>
-              <input
-                id="csv-file-input"
-                type="file"
-                accept=".csv,text/csv"
-                className="sr-only"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleCsvFile(file);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-          </div>
-
-          <form onSubmit={handleCsvPasteSubmit} className="space-y-2">
-            <label htmlFor="csv-paste-area" className="block text-xs text-zinc-400">
-              Or paste CSV rows directly
-            </label>
-            <textarea
-              id="csv-paste-area"
-              rows={4}
-              value={csvText}
-              onChange={(e) => setCsvText(e.target.value)}
-              placeholder="platform,post_id,title,content,author,topic,published_at,likes,comments,shares,views,source_url"
-              className="w-full rounded-md border border-line-strong bg-shell p-2.5 font-mono text-[11px] text-zinc-200 placeholder:text-zinc-600"
-            />
-            <div className="flex items-center gap-3">
-              <button
-                type="submit"
-                disabled={importing || !csvText.trim()}
-                className="rounded-md border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
+      {/* UIArc Dialog for CSV import */}
+      <Dialog open={csvOpen} onOpenChange={setCsvOpen}>
+        <DialogContent
+          title="Import historical CSV"
+          description="Records are normalized, deduplicated by platform:post_id and content hash, tagged Imported, and clustered automatically."
+          className="tr-dialog-wide"
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="csv-file-input"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-[8px] border border-dashed border-line-strong bg-surface px-3 py-2 text-xs text-ink-secondary transition-colors hover:border-signal hover:text-ink"
               >
-                {importing ? "Importing..." : "Ingest CSV rows"}
-              </button>
-              {importFeedback && (
-                <span className="text-xs text-zinc-300">{importFeedback}</span>
-              )}
+                <Upload className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+                <span>Choose .csv file (max 2 MB)</span>
+                <input
+                  id="csv-file-input"
+                  type="file"
+                  accept=".csv,text/csv"
+                  className="sr-only"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleCsvFile(file);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+
+              <a
+                href="/api/collect/csv/template"
+                download
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-signal hover:underline"
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+                Download sample template
+              </a>
             </div>
-          </form>
-        </section>
-      )}
+
+            <form onSubmit={handleCsvPasteSubmit} className="space-y-3">
+              <div>
+                <label
+                  htmlFor="csv-paste-area"
+                  className="mb-1.5 block text-xs font-medium text-ink-secondary"
+                >
+                  Or paste CSV rows
+                </label>
+                <textarea
+                  id="csv-paste-area"
+                  rows={5}
+                  value={csvText}
+                  onChange={(e) => setCsvText(e.target.value)}
+                  placeholder="platform,post_id,title,content,author,topic,published_at,likes,comments,shares,views,source_url"
+                  className="tr-textarea font-mono text-[11px]"
+                />
+              </div>
+
+              {importFeedback && (
+                <p role="status" className="text-xs text-ink-secondary">
+                  {importFeedback}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setCsvOpen(false)}
+                >
+                  Close
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  loading={importing}
+                  disabled={!csvText.trim()}
+                >
+                  Ingest rows
+                </Button>
+              </div>
+            </form>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {error && <ErrorBanner message={error} onRetry={loadAll} />}
 
       {loading && !sources ? (
-        <LoadingPanel rows={5} />
+        <LoadingRows rows={7} label="Loading source telemetry" />
       ) : (
         <>
-          {/* Source adapters grid */}
+          {/* Compact operational adapter health ledger (replaces 7 boxy cards) */}
           {sources && (
-            <section className="space-y-2.5">
-              <h2 className="text-sm font-medium text-zinc-100">
-                Modular Source Adapters
-              </h2>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-                {sources.adapters.map((adapter) => (
-                  <div
-                    key={adapter.id}
-                    className={`flex flex-col justify-between rounded-md border bg-surface p-3.5 ${
-                      adapter.supported ? "border-line" : "border-line/70 opacity-75"
-                    }`}
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <OriginBadge origin={adapter.origin} />
-                        <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
-                            !adapter.supported
-                              ? "border-zinc-800 bg-zinc-900 text-zinc-500"
-                              : adapter.configured
-                                ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-                                : "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                          }`}
-                        >
-                          {adapter.statusLabel}
-                        </span>
-                      </div>
-                      <h3 className="text-xs font-semibold text-zinc-100">
-                        {adapter.name}
-                      </h3>
-                      <p className="text-[11px] leading-relaxed text-zinc-500">
-                        {adapter.description}
-                      </p>
-                    </div>
+            <section className="border-t border-line pt-4">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-medium text-ink">Source adapters</h2>
+                <span className="text-xs text-ink-muted">
+                  Live counts reflect verified API rows only; simulated records remain isolated under Demo
+                </span>
+              </div>
 
-                    <div className="mt-3 flex items-center justify-between border-t border-line pt-2 font-mono text-[10px] text-zinc-500">
-                      <span>
-                        {adapter.postCount}{" "}
-                        {adapter.origin === "live"
-                          ? "live"
-                          : adapter.origin === "imported"
-                            ? "imported"
-                            : "simulated"}{" "}
-                        stored
-                      </span>
-                      {adapter.supported && adapter.origin === "live" ? (
-                        <button
-                          type="button"
-                          onClick={() => handleManualSync(adapter.id)}
-                          disabled={syncing}
-                          className="text-emerald-400 hover:underline disabled:opacity-50"
-                        >
-                          Run adapter
-                        </button>
-                      ) : !adapter.supported ? (
-                        <span>Not implemented</span>
-                      ) : (
-                        <span>Built-in</span>
-                      )}
-                    </div>
-                  </div>
-                ))}
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Source adapter health table"
+                className="table-scroll"
+              >
+                <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                  <caption className="sr-only">
+                    Status of live, imported, simulated, and unsupported stub adapters
+                  </caption>
+                  <thead>
+                    <tr className="border-b border-line text-ink-muted">
+                      <th scope="col" className="py-2 pr-4 font-medium">Adapter</th>
+                      <th scope="col" className="py-2 pr-4 font-medium">Origin</th>
+                      <th scope="col" className="py-2 pr-4 font-medium">Status</th>
+                      <th scope="col" className="py-2 pr-4 text-right font-medium">Stored</th>
+                      <th scope="col" className="py-2 pr-4 font-medium">Last run (UTC)</th>
+                      <th scope="col" className="py-2 pr-4 font-medium">Requirements / notes</th>
+                      <th scope="col" className="py-2 text-right font-medium">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line-subtle">
+                    {supportedAdapters.map((adapter) => (
+                      <tr key={adapter.id} className="hover:bg-surface">
+                        <th scope="row" className="whitespace-nowrap py-2.5 pr-4 font-medium text-ink">
+                          {adapter.name}
+                        </th>
+                        <td className="py-2.5 pr-4">
+                          <OriginIndicator origin={adapter.origin} />
+                        </td>
+                        <td className="whitespace-nowrap py-2.5 pr-4">
+                          <span className="inline-flex items-center gap-1.5 text-ink-secondary">
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{
+                                backgroundColor: adapter.configured
+                                  ? "#58b88f"
+                                  : "#c89a64",
+                              }}
+                              aria-hidden="true"
+                            />
+                            {adapter.statusLabel}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap py-2.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
+                          {adapter.postCount}{" "}
+                          <span className="text-ink-muted">{adapter.origin}</span>
+                        </td>
+                        <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-[11px] tabular-nums text-ink-muted">
+                          {formatTimeShortUtc(adapter.lastRunAt)}
+                        </td>
+                        <td className="max-w-xs truncate py-2.5 pr-4 text-ink-muted">
+                          {adapter.requiredEnvVars.length > 0
+                            ? adapter.requiredEnvVars.join(", ")
+                            : "Built-in, no credentials required"}
+                        </td>
+                        <td className="whitespace-nowrap py-2.5 text-right">
+                          {adapter.origin === "live" ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleManualSync(adapter.id)}
+                              disabled={syncing}
+                              className="text-xs font-medium text-signal hover:underline disabled:opacity-50"
+                            >
+                              Run
+                            </button>
+                          ) : adapter.id === "csv_import" ? (
+                            <button
+                              type="button"
+                              onClick={() => setCsvOpen(true)}
+                              className="text-xs font-medium text-signal hover:underline"
+                            >
+                              Import
+                            </button>
+                          ) : (
+                            <span className="text-ink-muted">Top bar menu</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+
+                    {stubAdapters.map((adapter) => (
+                      <tr key={adapter.id} className="text-ink-muted opacity-65">
+                        <th scope="row" className="whitespace-nowrap py-2 pr-4 font-normal text-ink-secondary">
+                          {adapter.name}
+                        </th>
+                        <td className="py-2 pr-4 text-xs text-ink-muted">
+                          Planned
+                        </td>
+                        <td className="whitespace-nowrap py-2 pr-4">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#4b5663]" aria-hidden="true" />
+                            Unsupported stub
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap py-2 pr-4 text-right font-mono tabular-nums">
+                          —
+                        </td>
+                        <td className="py-2 pr-4 font-mono text-[11px]">—</td>
+                        <td className="max-w-xs truncate py-2 pr-4">
+                          {adapter.requiredEnvVars.join(", ")} · interface only
+                        </td>
+                        <td className="py-2 text-right">—</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </section>
           )}
 
-          {/* Incoming post feed */}
-          <section className="rounded-md border border-line bg-surface">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <div>
-                <h2 className="text-sm font-medium text-zinc-100">
-                  Incoming Post Feed
-                </h2>
-                <p className="text-xs text-zinc-500">
-                  {postsData ? `${postsData.total.toLocaleString("en-US")} matching normalized records` : "Loading..."}
-                </p>
+          {/* Operational split: Incoming post feed + Run audit rail */}
+          <div className="grid grid-cols-1 gap-8 border-t border-line pt-6 xl:grid-cols-12">
+            <section className="min-w-0 space-y-4 xl:col-span-8">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-sm font-medium text-ink">Incoming post feed</h2>
+                <span className="font-mono text-xs tabular-nums text-ink-muted">
+                  {postsData
+                    ? `${postsData.total.toLocaleString("en-US")} matching`
+                    : ""}
+                </span>
               </div>
+
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
+                <div className="relative min-w-[160px] flex-1">
                   <label htmlFor="feed-search" className="sr-only">
                     Filter feed by keyword
                   </label>
                   <Search
-                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+                    strokeWidth={1.6}
                     aria-hidden="true"
                   />
                   <input
@@ -408,236 +492,215 @@ export default function SocialMonitoringPage() {
                       setQ(e.target.value);
                       setOffset(0);
                     }}
-                    placeholder="Keyword..."
-                    className="w-44 rounded border border-line-strong bg-shell py-1 pl-8 pr-2 text-xs text-zinc-100 placeholder:text-zinc-500"
+                    placeholder="Filter by keyword"
+                    className="tr-input pl-8"
                   />
                 </div>
-                <select
-                  aria-label="Filter feed by platform"
-                  value={platform}
-                  onChange={(e) => {
-                    setPlatform(e.target.value);
-                    setOffset(0);
-                  }}
-                  className="rounded border border-line-strong bg-shell px-2 py-1 text-xs text-zinc-200"
-                >
-                  <option value="all">All platforms</option>
-                  <option value="youtube">YouTube</option>
-                  <option value="reddit">Reddit</option>
-                  <option value="community">Community</option>
-                  <option value="csv">CSV</option>
-                </select>
-                <select
-                  aria-label="Filter feed by origin"
-                  value={origin}
-                  onChange={(e) => {
-                    setOrigin(e.target.value);
-                    setOffset(0);
-                  }}
-                  className="rounded border border-line-strong bg-shell px-2 py-1 text-xs text-zinc-200"
-                >
-                  <option value="all">All origins</option>
-                  <option value="live">Live</option>
-                  <option value="imported">Imported</option>
-                  <option value="simulated">Simulated</option>
-                </select>
-                <select
-                  aria-label="Filter feed by topic"
-                  value={topic}
-                  onChange={(e) => {
-                    setTopic(e.target.value);
-                    setOffset(0);
-                  }}
-                  className="max-w-[180px] rounded border border-line-strong bg-shell px-2 py-1 text-xs text-zinc-200"
-                >
-                  <option value="all">All topics</option>
-                  {(postsData?.topics ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="w-[128px]">
+                  <Select
+                    label="Platform"
+                    hideLabel
+                    value={platform}
+                    onValueChange={(v) => {
+                      setPlatform(v);
+                      setOffset(0);
+                    }}
+                    options={[
+                      { value: "all", label: "All platforms" },
+                      { value: "youtube", label: "YouTube" },
+                      { value: "reddit", label: "Reddit" },
+                      { value: "community", label: "Community" },
+                      { value: "csv", label: "CSV" },
+                    ]}
+                  />
+                </div>
+                <div className="w-[120px]">
+                  <Select
+                    label="Origin"
+                    hideLabel
+                    value={origin}
+                    onValueChange={(v) => {
+                      setOrigin(v);
+                      setOffset(0);
+                    }}
+                    options={[
+                      { value: "all", label: "All origins" },
+                      { value: "live", label: "Live" },
+                      { value: "imported", label: "Imported" },
+                      { value: "simulated", label: "Simulated" },
+                    ]}
+                  />
+                </div>
+                <div className="w-[172px]">
+                  <Select
+                    label="Topic"
+                    hideLabel
+                    value={topic}
+                    onValueChange={(v) => {
+                      setTopic(v);
+                      setOffset(0);
+                    }}
+                    options={[
+                      { value: "all", label: "All topics" },
+                      ...(postsData?.topics ?? []).map((t) => ({
+                        value: t.id,
+                        label: t.name,
+                      })),
+                    ]}
+                  />
+                </div>
               </div>
-            </div>
 
-            {!postsData || postsData.items.length === 0 ? (
-              <div className="p-4">
+              {!postsData || postsData.items.length === 0 ? (
                 <EmptyState
                   title="No posts match these filters"
-                  description="Clear filters, import a CSV dataset, or advance Demo Replay."
+                  description="Clear active filters, import a CSV file, or advance demo replay from the top bar."
                 />
-              </div>
-            ) : (
-              <>
-                <div
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Incoming post feed table"
-                  className="table-scroll"
-                >
-                  <table className="w-full min-w-[820px] border-collapse text-left text-xs">
-                    <caption className="sr-only">Normalized incoming social posts</caption>
-                    <thead>
-                      <tr className="border-b border-line bg-shell/60 text-[11px] font-medium text-zinc-400">
-                        <th scope="col" className="px-4 py-2">Content</th>
-                        <th scope="col" className="px-3 py-2">Topic</th>
-                        <th scope="col" className="px-3 py-2">Platform</th>
-                        <th scope="col" className="px-3 py-2">Origin</th>
-                        <th scope="col" className="px-3 py-2 text-right">Engagement</th>
-                        <th scope="col" className="px-3 py-2">Published</th>
-                        <th scope="col" className="px-4 py-2 text-right">Source</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {postsData.items.map((post) => (
-                        <tr key={post.dedupKey} className="hover:bg-surface-hover/60">
-                          <th scope="row" className="max-w-md px-4 py-2.5 font-normal">
-                            <p className="font-medium text-zinc-200">{post.title}</p>
-                            <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500">
-                              {post.content}
-                            </p>
+              ) : (
+                <>
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Incoming post feed"
+                    className="table-scroll"
+                  >
+                    <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+                      <caption className="sr-only">Normalized incoming posts</caption>
+                      <thead>
+                        <tr className="border-b border-line text-ink-muted">
+                          <th scope="col" className="py-2 pr-4 font-medium">Post</th>
+                          <th scope="col" className="py-2 pr-3 font-medium">Platform</th>
+                          <th scope="col" className="py-2 pr-3 font-medium">Origin</th>
+                          <th scope="col" className="py-2 pr-3 text-right font-medium">
+                            L / C / V
                           </th>
-                          <td className="px-3 py-2.5">
-                            {post.topicId ? (
-                              <Link
-                                href={`/trends/${post.topicId}`}
-                                className="text-zinc-300 hover:text-emerald-300 hover:underline"
-                              >
-                                {topicNameMap.get(post.topicId) ?? post.topicId}
-                              </Link>
-                            ) : (
-                              <span className="text-zinc-600">—</span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2.5 text-zinc-300">
-                            {platformLabel(post.platform)}
-                          </td>
-                          <td className="px-3 py-2.5">
-                            <div className="flex items-center gap-1">
-                              <OriginBadge origin={post.origin} compact />
-                              {post.replayBatch > 0 && (
-                                <span className="font-mono text-[10px] text-amber-400/80">
-                                  R{post.replayBatch}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums text-zinc-300">
-                            {post.metrics.likes !== null ? `${formatCompact(post.metrics.likes)}L` : "—"} ·{" "}
-                            {post.metrics.comments !== null ? `${formatCompact(post.metrics.comments)}C` : "—"} ·{" "}
-                            {post.metrics.views !== null ? `${formatCompact(post.metrics.views)}V` : "—"}
-                          </td>
-                          <td className="px-3 py-2.5 font-mono text-[11px] text-zinc-400">
-                            {formatDateTimeUtc(post.publishedAt)}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            {post.sourceUrl ? (
-                              <a
-                                href={post.sourceUrl}
-                                target="_blank"
-                                rel="noreferrer noopener"
-                                className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
-                              >
-                                Link
-                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                              </a>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
+                          <th scope="col" className="py-2 pr-3 font-medium">Published</th>
+                          <th scope="col" className="py-2 text-right font-medium">Link</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex items-center justify-between border-t border-line px-4 py-2.5 text-xs text-zinc-400">
-                  <span className="font-mono text-[11px] tabular-nums">
-                    Showing {offset + 1}–{Math.min(offset + 25, postsData.total)} of{" "}
-                    {postsData.total}
-                  </span>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      disabled={offset === 0}
-                      onClick={() => setOffset((o) => Math.max(0, o - 25))}
-                      className="rounded border border-line-strong bg-shell px-2.5 py-1 text-xs text-zinc-200 hover:bg-surface-hover disabled:opacity-40"
-                    >
-                      Previous
-                    </button>
-                    <button
-                      type="button"
-                      disabled={offset + 25 >= postsData.total}
-                      onClick={() => setOffset((o) => o + 25)}
-                      className="rounded border border-line-strong bg-shell px-2.5 py-1 text-xs text-zinc-200 hover:bg-surface-hover disabled:opacity-40"
-                    >
-                      Next
-                    </button>
+                      </thead>
+                      <tbody className="divide-y divide-line-subtle">
+                        {postsData.items.map((post) => (
+                          <tr key={post.dedupKey} className="hover:bg-surface">
+                            <th scope="row" className="max-w-sm py-2.5 pr-4 font-normal">
+                              <p className="line-clamp-1 font-medium text-ink">
+                                {post.title}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-ink-muted">
+                                {post.topicId ? (
+                                  <Link
+                                    href={`/trends/${post.topicId}`}
+                                    className="hover:text-signal hover:underline"
+                                  >
+                                    {topicNameMap.get(post.topicId) ?? post.topicId}
+                                  </Link>
+                                ) : (
+                                  "Unassigned"
+                                )}
+                                {post.author ? ` · ${post.author}` : ""}
+                              </p>
+                            </th>
+                            <td className="whitespace-nowrap py-2.5 pr-3 text-ink-secondary">
+                              {platformLabel(post.platform)}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <div className="flex items-center gap-1.5">
+                                <OriginIndicator origin={post.origin} />
+                                {post.replayBatch > 0 && (
+                                  <span className="font-mono text-[11px] text-ink-muted">
+                                    R{post.replayBatch}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap py-2.5 pr-3 text-right font-mono text-[11px] tabular-nums text-ink-secondary">
+                              {formatCompact(post.metrics.likes)} /{" "}
+                              {formatCompact(post.metrics.comments)} /{" "}
+                              {formatCompact(post.metrics.views)}
+                            </td>
+                            <td className="whitespace-nowrap py-2.5 pr-3 font-mono text-[11px] tabular-nums text-ink-muted">
+                              {formatTimeShortUtc(post.publishedAt)}
+                            </td>
+                            <td className="whitespace-nowrap py-2.5 text-right">
+                              {post.sourceUrl ? (
+                                <a
+                                  href={post.sourceUrl}
+                                  target="_blank"
+                                  rel="noreferrer noopener"
+                                  className="inline-flex items-center gap-0.5 text-signal hover:underline"
+                                >
+                                  Open
+                                  <ArrowUpRight className="h-3 w-3" strokeWidth={1.6} aria-hidden="true" />
+                                </a>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                </div>
-              </>
-            )}
-          </section>
 
-          {/* Collection run status logs */}
-          {sources && (
-            <section className="rounded-md border border-line bg-surface">
-              <div className="border-b border-line px-4 py-3">
-                <h2 className="text-sm font-medium text-zinc-100">
-                  Collection Status Logs
-                </h2>
-                <p className="text-xs text-zinc-500">
-                  Audit trail of ingestion runs, deduplication counts, skipped unconfigured adapters, and errors
-                </p>
-              </div>
-              <div
-                tabIndex={0}
-                role="region"
-                aria-label="Collection run logs"
-                className="table-scroll"
-              >
-                <table className="w-full min-w-[740px] border-collapse text-left text-xs">
-                  <caption className="sr-only">Collection run history</caption>
-                  <thead>
-                    <tr className="border-b border-line bg-shell/60 text-[11px] font-medium text-zinc-400">
-                      <th scope="col" className="px-4 py-2">Source</th>
-                      <th scope="col" className="px-3 py-2">Origin</th>
-                      <th scope="col" className="px-3 py-2">Status</th>
-                      <th scope="col" className="px-3 py-2 text-right">Ins / Dup / Rej</th>
-                      <th scope="col" className="px-3 py-2">Message</th>
-                      <th scope="col" className="px-4 py-2 text-right">Finished</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {sources.runs.map((run) => (
-                      <tr key={run.id} className="hover:bg-surface-hover/50">
-                        <td className="px-4 py-2 font-mono text-[11px] text-zinc-200">
-                          {run.source}
-                        </td>
-                        <td className="px-3 py-2">
-                          <OriginBadge origin={run.origin} compact />
-                        </td>
-                        <td className="px-3 py-2">
-                          <RunStatusBadge status={run.status} />
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono text-[11px] tabular-nums text-zinc-300">
-                          <span className="text-emerald-400">{run.recordsInserted}</span> /{" "}
-                          <span className="text-amber-300">{run.recordsDeduplicated}</span> /{" "}
-                          <span className="text-zinc-500">{run.recordsRejected}</span>
-                        </td>
-                        <td className="max-w-md px-3 py-2 text-[11px] text-zinc-400">
-                          {run.message}
-                        </td>
-                        <td className="px-4 py-2 text-right font-mono text-[11px] text-zinc-500">
-                          {formatDateTimeUtc(run.finishedAt)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  <div className="flex items-center justify-between border-t border-line pt-3 text-xs text-ink-muted">
+                    <span className="font-mono tabular-nums">
+                      {offset + 1}–{Math.min(offset + 25, postsData.total)} of{" "}
+                      {postsData.total}
+                    </span>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={offset === 0}
+                        onClick={() => setOffset((o) => Math.max(0, o - 25))}
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={offset + 25 >= postsData.total}
+                        onClick={() => setOffset((o) => o + 25)}
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              )}
             </section>
-          )}
+
+            {/* Right audit trail */}
+            {sources && (
+              <aside className="xl:col-span-4 xl:border-l xl:border-line xl:pl-8">
+                <div className="mb-3 flex items-baseline justify-between gap-2">
+                  <h2 className="text-sm font-medium text-ink">Collection runs</h2>
+                  <span className="font-mono text-xs text-ink-muted">
+                    ins / dup / rej
+                  </span>
+                </div>
+                <ul className="divide-y divide-line-subtle">
+                  {sources.runs.slice(0, 12).map((run) => (
+                    <li key={run.id} className="space-y-1 py-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-ink">{run.source}</span>
+                        <RunStatusIndicator status={run.status} />
+                      </div>
+                      <p className="leading-relaxed text-ink-muted">
+                        {run.message}
+                      </p>
+                      <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-ink-muted">
+                        <span>{formatTimeShortUtc(run.finishedAt)} UTC</span>
+                        <span className="text-ink-secondary">
+                          +{run.recordsInserted} / {run.recordsDeduplicated} /{" "}
+                          {run.recordsRejected}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </aside>
+            )}
+          </div>
         </>
       )}
     </div>

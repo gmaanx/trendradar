@@ -3,20 +3,29 @@
 import {
   Activity,
   Bell,
+  BookOpenText,
   Compass,
-  FileBarChart2,
-  LayoutDashboard,
+  FileText,
+  LayoutGrid,
   Menu,
   Play,
+  RefreshCw,
   RotateCcw,
   Settings,
-  Sparkles,
   X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import type { OriginCounts, ReplayResult, ReplayState, ResolvedAIProvider } from "@/lib/types";
+import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
+import { Tooltip } from "@/components/arc/tooltip/tooltip";
+import type {
+  OriginCounts,
+  ReplayResult,
+  ReplayState,
+  ResolvedAIProvider,
+} from "@/lib/types";
+import { ORIGIN_COLORS } from "./Indicators";
 
 export const DATA_CHANGED_EVENT = "trendradar:data-changed";
 
@@ -38,22 +47,31 @@ interface HealthSummary {
   };
 }
 
-const NAV_ITEMS = [
-  { href: "/", label: "Overview", icon: LayoutDashboard },
-  { href: "/trends", label: "Trend Discovery", icon: Compass },
-  { href: "/monitoring", label: "Social Monitoring", icon: Activity },
-  { href: "/ai-intelligence", label: "AI Intelligence", icon: Sparkles },
-  { href: "/alerts", label: "Alerts", icon: Bell },
-  { href: "/reports", label: "Reports", icon: FileBarChart2 },
-  { href: "/settings", label: "Settings", icon: Settings },
+const NAV_GROUPS = [
+  {
+    label: "Intelligence",
+    items: [
+      { href: "/", label: "Overview", icon: LayoutGrid },
+      { href: "/trends", label: "Trend discovery", icon: Compass },
+      { href: "/ai-intelligence", label: "AI intelligence", icon: BookOpenText },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      { href: "/monitoring", label: "Social monitoring", icon: Activity },
+      { href: "/alerts", label: "Alerts", icon: Bell },
+      { href: "/reports", label: "Reports", icon: FileText },
+    ],
+  },
 ] as const;
 
-function routeTitle(pathname: string): string {
+function routeHeading(pathname: string): string {
   if (pathname === "/") return "Overview";
-  if (pathname === "/trends") return "Trend Discovery";
-  if (pathname.startsWith("/trends/")) return "Trend Details";
-  if (pathname.startsWith("/monitoring")) return "Social Monitoring";
-  if (pathname.startsWith("/ai-intelligence")) return "AI Intelligence";
+  if (pathname === "/trends") return "Trend discovery";
+  if (pathname.startsWith("/trends/")) return "Trend dossier";
+  if (pathname.startsWith("/monitoring")) return "Social monitoring";
+  if (pathname.startsWith("/ai-intelligence")) return "AI intelligence";
   if (pathname.startsWith("/alerts")) return "Alerts";
   if (pathname.startsWith("/reports")) return "Reports";
   if (pathname.startsWith("/settings")) return "Settings";
@@ -70,30 +88,23 @@ function BrandMark() {
       aria-hidden="true"
       className="shrink-0"
     >
-      <rect
-        x="1.5"
-        y="1.5"
-        width="21"
-        height="21"
-        rx="5"
-        fill="#111114"
-        stroke="#2d2d37"
-        strokeWidth="1.5"
-      />
-      <circle cx="12" cy="12" r="6.5" stroke="#3f3f46" strokeWidth="1.2" />
+      <circle cx="12" cy="12" r="8.25" stroke="#424e5b" strokeWidth="1.35" />
       <path
-        d="M12 5.5A6.5 6.5 0 0 1 18.5 12"
-        stroke="#10b981"
-        strokeWidth="1.8"
+        d="M12 3.75A8.25 8.25 0 0 1 20.25 12"
+        stroke="#52bfb2"
+        strokeWidth="1.65"
         strokeLinecap="round"
       />
-      <path
-        d="M12 12L16.2 7.8"
-        stroke="#34d399"
-        strokeWidth="1.6"
+      <line
+        x1="12"
+        y1="12"
+        x2="17.2"
+        y2="6.8"
+        stroke="#eef1f4"
+        strokeWidth="1.4"
         strokeLinecap="round"
       />
-      <circle cx="12" cy="12" r="1.75" fill="#10b981" />
+      <circle cx="12" cy="12" r="1.6" fill="#52bfb2" />
     </svg>
   );
 }
@@ -102,9 +113,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [health, setHealth] = useState<HealthSummary | null>(null);
-  const [replaying, setReplaying] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{
-    tone: "success" | "info" | "error";
+    tone: "ok" | "error";
     title: string;
     detail: string;
   } | null>(null);
@@ -116,7 +127,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const data = (await res.json()) as HealthSummary;
       setHealth(data);
     } catch {
-      // Keep previous status pill silently on transient error.
+      // Retain previous telemetry on transient failure.
     }
   }, []);
 
@@ -124,9 +135,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const timer = window.setTimeout(() => {
       void loadHealth();
     }, 0);
-    const handler = () => {
-      void loadHealth();
-    };
+    const handler = () => void loadHealth();
     window.addEventListener(DATA_CHANGED_EVENT, handler);
     return () => {
       window.clearTimeout(timer);
@@ -145,68 +154,59 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 6500);
-    return () => clearTimeout(timer);
+    const timer = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(timer);
   }, [toast]);
 
   const handleReplay = async () => {
-    setReplaying(true);
+    setBusy(true);
     try {
       const res = await fetch("/api/demo/replay", { method: "POST" });
       const data = (await res.json()) as
         | ReplayResult
         | { exhausted: true; message: string; maxSteps: number }
         | { error: string };
-
       if (!res.ok || "error" in data) {
         setToast({
           tone: "error",
           title: "Replay failed",
-          detail: "error" in data ? data.error : "Unexpected server response.",
+          detail: "error" in data ? data.error : "Unexpected server response",
         });
         return;
       }
-
       if ("exhausted" in data) {
-        setToast({
-          tone: "info",
-          title: "Replay complete",
-          detail: data.message,
-        });
+        setToast({ tone: "ok", title: "Replay finished", detail: data.message });
         return;
       }
-
       const topMover = [...data.rankChanges].sort((a, b) => {
-        const deltaA = (a.previousScore ?? 0) === 0 ? a.newScore : a.newScore - (a.previousScore ?? 0);
-        const deltaB = (b.previousScore ?? 0) === 0 ? b.newScore : b.newScore - (b.previousScore ?? 0);
-        return deltaB - deltaA;
+        const da = a.previousScore === null ? a.newScore : a.newScore - a.previousScore;
+        const db = b.previousScore === null ? b.newScore : b.newScore - b.previousScore;
+        return db - da;
       })[0];
-
-      const moverNote = topMover
+      const mover = topMover
         ? topMover.previousRank === null
-          ? ` New topic: ${topMover.topicName} (${topMover.newScore.toFixed(1)}).`
-          : ` Top mover: ${topMover.topicName} (${topMover.previousScore?.toFixed(1)} → ${topMover.newScore.toFixed(1)}).`
+          ? ` New cluster: ${topMover.topicName} (${topMover.newScore.toFixed(1)}).`
+          : ` Top shift: ${topMover.topicName} (${topMover.previousScore?.toFixed(1)} to ${topMover.newScore.toFixed(1)}).`
         : "";
-
       setToast({
-        tone: "success",
-        title: `Simulated replay ${data.step}/${data.maxSteps} applied`,
-        detail: `Inserted ${data.recordsInserted}, deduplicated ${data.recordsDeduplicated}, triggered ${data.newAlertsCount} new alert(s).${moverNote}`,
+        tone: "ok",
+        title: `Simulated batch ${data.step} of ${data.maxSteps} applied`,
+        detail: `${data.recordsInserted} inserted, ${data.recordsDeduplicated} deduplicated, ${data.newAlertsCount} new alert(s).${mover}`,
       });
       notifyDataChanged();
     } catch {
       setToast({
         tone: "error",
         title: "Network error",
-        detail: "Could not reach /api/demo/replay.",
+        detail: "Could not reach /api/demo/replay",
       });
     } finally {
-      setReplaying(false);
+      setBusy(false);
     }
   };
 
   const handleResetDemo = async () => {
-    setReplaying(true);
+    setBusy(true);
     try {
       const res = await fetch("/api/demo/reset", { method: "POST" });
       const data = (await res.json()) as { inserted?: number; error?: string };
@@ -214,233 +214,331 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         setToast({
           tone: "error",
           title: "Reset failed",
-          detail: data.error || "Could not reset simulated data.",
+          detail: data.error || "Could not restore simulated baseline",
         });
         return;
       }
       setToast({
-        tone: "info",
-        title: "Demo dataset reset to Step 0",
-        detail: `Restored ${data.inserted ?? 0} deterministic simulated records.`,
+        tone: "ok",
+        title: "Baseline restored",
+        detail: `Reset simulated dataset to Step 0 with ${data.inserted ?? 0} records.`,
       });
       notifyDataChanged();
     } finally {
-      setReplaying(false);
+      setBusy(false);
     }
   };
 
-  const replayDone =
-    health !== null && health.replayState.currentStep >= health.replayState.maxSteps;
+  const handleSyncLive = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/collect/sync", { method: "POST" });
+      const data = (await res.json()) as {
+        totalInserted?: number;
+        totalDeduplicated?: number;
+        runs?: Array<{ source: string; status: string }>;
+        error?: string;
+      };
+      if (!res.ok || data.error) {
+        setToast({
+          tone: "error",
+          title: "Sync failed",
+          detail: data.error || "Live source sync failed",
+        });
+        return;
+      }
+      const statuses = (data.runs ?? [])
+        .map((r) => `${r.source}: ${r.status}`)
+        .join(", ");
+      setToast({
+        tone: "ok",
+        title: "Live sync checked",
+        detail: `${statuses}. ${data.totalInserted ?? 0} inserted, ${data.totalDeduplicated ?? 0} deduplicated.`,
+      });
+      notifyDataChanged();
+    } finally {
+      setBusy(false);
+    }
+  };
 
-  const provenanceLabel = (() => {
-    if (!health) return "Loading dataset...";
+  const replayStep = health?.replayState.currentStep ?? 0;
+  const replayMax = health?.replayState.maxSteps ?? 3;
+  const replayDone = replayStep >= replayMax;
+
+  const provenance = (() => {
+    if (!health) return { label: "Loading", dot: "#76828f", tip: "Reading SQLite index" };
     const { live, imported, simulated } = health.origins;
-    const active: string[] = [];
-    if (live > 0) active.push(`${live} Live`);
-    if (imported > 0) active.push(`${imported} Imported`);
-    if (simulated > 0) active.push(`${simulated} Simulated`);
-    if (active.length === 0) return "Empty dataset";
-    return active.join(" · ");
+    const detail = `${live} live · ${imported} imported · ${simulated} simulated (${health.totalPosts} total)`;
+    if (live > 0 && simulated === 0 && imported === 0) {
+      return { label: `${live} live`, dot: ORIGIN_COLORS.live, tip: detail };
+    }
+    if (simulated > 0 && live === 0 && imported === 0) {
+      return { label: `${simulated} simulated`, dot: ORIGIN_COLORS.simulated, tip: detail };
+    }
+    if (imported > 0 && live === 0 && simulated === 0) {
+      return { label: `${imported} imported`, dot: ORIGIN_COLORS.imported, tip: detail };
+    }
+    return { label: `${health.totalPosts} mixed`, dot: "#52bfb2", tip: detail };
   })();
 
-  const isOnlySimulated =
-    health !== null &&
-    health.origins.simulated > 0 &&
-    health.origins.live === 0 &&
-    health.origins.imported === 0;
+  const isSettingsActive = pathname.startsWith("/settings");
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col bg-shell">
-      <div className="flex h-[52px] items-center justify-between border-b border-line px-4">
-        <Link href="/" className="flex items-center gap-2.5 text-sm font-semibold tracking-tight text-zinc-100">
+  const renderNav = () => (
+    <div className="flex h-full flex-col bg-rail">
+      <div className="flex h-14 items-center justify-between border-b border-line px-4">
+        <Link
+          href="/"
+          onClick={() => setMobileOpen(false)}
+          className="flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.02em] text-ink"
+        >
           <BrandMark />
           <span>TrendRadar</span>
-          <span className="rounded border border-line-strong bg-surface px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider text-zinc-400">
-            v1
-          </span>
         </Link>
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
-          aria-label="Close navigation menu"
-          className="rounded p-1 text-zinc-400 hover:bg-surface hover:text-zinc-100 lg:hidden"
+          aria-label="Close navigation"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-secondary hover:bg-raised hover:text-ink lg:hidden"
         >
-          <X className="h-4 w-4" aria-hidden="true" />
+          <X className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
         </button>
       </div>
 
-      <nav aria-label="Primary" className="flex-1 overflow-y-auto px-2.5 py-3">
-        <ul className="space-y-0.5">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname === item.href || pathname.startsWith(`${item.href}/`);
-            const showBadge =
-              item.href === "/alerts" &&
-              health !== null &&
-              health.unacknowledgedAlerts > 0;
+      <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 py-4">
+        <div className="space-y-6">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.label}>
+              <p className="mb-1.5 px-2.5 text-xs font-medium text-ink-muted">
+                {group.label}
+              </p>
+              <ul className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active =
+                    item.href === "/"
+                      ? pathname === "/"
+                      : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  const showCount =
+                    item.href === "/alerts" &&
+                    health !== null &&
+                    health.unacknowledgedAlerts > 0;
 
-            return (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  aria-current={active ? "page" : undefined}
-                  className={`flex items-center justify-between rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors ${
-                    active
-                      ? "bg-surface-elevated text-zinc-100 ring-1 ring-inset ring-line-strong"
-                      : "text-zinc-400 hover:bg-surface/80 hover:text-zinc-100"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon
-                      className={`h-4 w-4 ${active ? "text-emerald-400" : "text-zinc-500"}`}
-                      aria-hidden="true"
-                    />
-                    <span>{item.label}</span>
-                  </span>
-                  {showBadge && (
-                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-emerald-300 ring-1 ring-inset ring-emerald-500/30">
-                      {health.unacknowledgedAlerts}
-                    </span>
-                  )}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={() => setMobileOpen(false)}
+                        aria-current={active ? "page" : undefined}
+                        className={`relative flex h-9 items-center justify-between rounded-[6px] px-2.5 text-[13px] font-medium transition-colors ${
+                          active
+                            ? "bg-raised text-ink"
+                            : "text-ink-secondary hover:bg-surface hover:text-ink"
+                        }`}
+                      >
+                        {active && (
+                          <span
+                            className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-signal"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="flex items-center gap-2.5">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              active ? "text-ink" : "text-ink-muted"
+                            }`}
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                          <span>{item.label}</span>
+                        </span>
+                        {showCount && (
+                          <span className="font-mono text-xs tabular-nums text-ink-muted">
+                            {health.unacknowledgedAlerts}
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       </nav>
 
-      <div className="border-t border-line p-3">
-        <div className="space-y-2 rounded-md border border-line bg-surface p-2.5 text-[11px]">
-          <div className="flex items-center justify-between">
-            <span className="text-zinc-500">AI Engine</span>
-            <span className="font-mono text-[10px] text-zinc-300">
+      <div className="border-t border-line px-3 py-3">
+        <Link
+          href="/settings"
+          onClick={() => setMobileOpen(false)}
+          aria-current={isSettingsActive ? "page" : undefined}
+          className={`relative mb-3 flex h-9 items-center gap-2.5 rounded-[6px] px-2.5 text-[13px] font-medium transition-colors ${
+            isSettingsActive
+              ? "bg-raised text-ink"
+              : "text-ink-secondary hover:bg-surface hover:text-ink"
+          }`}
+        >
+          {isSettingsActive && (
+            <span
+              className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-signal"
+              aria-hidden="true"
+            />
+          )}
+          <Settings
+            className={`h-4 w-4 shrink-0 ${
+              isSettingsActive ? "text-ink" : "text-ink-muted"
+            }`}
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+          <span>Settings</span>
+        </Link>
+
+        <dl className="space-y-1.5 border-t border-line-subtle px-2.5 pt-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <dt className="text-ink-muted">Synthesis</dt>
+            <dd className="text-ink-secondary">
               {health?.ai.activeProvider === "gemini"
                 ? "Gemini"
                 : health?.ai.activeProvider === "openai"
                   ? "OpenAI"
-                  : "Rule-Based"}
-            </span>
+                  : "Rule-based"}
+            </dd>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-zinc-500">Replay Step</span>
-            <span className="font-mono text-[10px] tabular-nums text-zinc-300">
-              {health ? `${health.replayState.currentStep} / ${health.replayState.maxSteps}` : "—"}
-            </span>
+          <div className="flex items-center justify-between gap-2">
+            <dt className="text-ink-muted">Replay batch</dt>
+            <dd className="font-mono tabular-nums text-ink-secondary">
+              {health ? `${replayStep} / ${replayMax}` : "—"}
+            </dd>
           </div>
-          <div className="flex items-center justify-between">
-            <span className="text-zinc-500">Indexed</span>
-            <span className="font-mono text-[10px] tabular-nums text-zinc-300">
-              {health ? `${health.totalPosts} posts · ${health.topicCount} topics` : "—"}
-            </span>
+          <div className="flex items-center justify-between gap-2">
+            <dt className="text-ink-muted">Clusters</dt>
+            <dd className="font-mono tabular-nums text-ink-secondary">
+              {health ? health.topicCount : "—"}
+            </dd>
           </div>
-        </div>
+        </dl>
       </div>
     </div>
   );
 
   return (
-    <div className="flex min-h-screen bg-canvas text-zinc-100">
+    <div className="flex min-h-screen bg-canvas text-ink">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded focus:bg-emerald-500 focus:px-3 focus:py-1.5 focus:text-xs focus:font-semibold focus:text-zinc-950"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[6px] focus:bg-ink focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-canvas"
       >
         Skip to main content
       </a>
 
-      {/* Desktop fixed sidebar */}
-      <aside className="print-hide hidden w-[232px] shrink-0 border-r border-line lg:block">
-        <div className="sticky top-0 h-screen">{sidebarContent}</div>
+      <aside className="print-hide hidden w-60 shrink-0 border-r border-line lg:block">
+        <div className="sticky top-0 h-screen">{renderNav()}</div>
       </aside>
 
-      {/* Mobile slide-over navigation */}
       {mobileOpen && (
-        <div className="print-hide fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Site navigation">
+        <div
+          className="print-hide fixed inset-0 z-40 flex lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Workspace navigation"
+        >
           <div
-            className="fixed inset-0 bg-black/70"
+            className="fixed inset-0 bg-black/65"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="relative z-10 h-full w-[248px] border-r border-line">
-            {sidebarContent}
+          <div className="relative z-10 h-full w-64 border-r border-line">
+            {renderNav()}
           </div>
         </div>
       )}
 
-      {/* Main content shell */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="print-hide sticky top-0 z-30 flex h-[52px] items-center justify-between gap-3 border-b border-line bg-canvas/90 px-4 backdrop-blur-sm lg:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="print-hide sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-line bg-canvas px-4 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation menu"
-              className="rounded border border-line bg-surface p-1.5 text-zinc-300 hover:bg-surface-hover lg:hidden"
+              aria-label="Open navigation"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-surface text-ink-secondary hover:bg-raised hover:text-ink lg:hidden"
             >
-              <Menu className="h-4 w-4" aria-hidden="true" />
+              <Menu className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
             </button>
-            <span className="truncate text-xs font-medium text-zinc-400">
-              {routeTitle(pathname)}
+            <span className="truncate text-xs font-medium text-ink-secondary">
+              {routeHeading(pathname)}
             </span>
-            <span className="hidden text-zinc-700 sm:inline">/</span>
-            <span
-              className={`hidden items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] sm:inline-flex ${
-                isOnlySimulated
-                  ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
-                  : "border-line-strong bg-surface text-zinc-300"
-              }`}
-            >
+            <span className="hidden h-3.5 w-px bg-line sm:inline-block" aria-hidden="true" />
+            <Tooltip content={provenance.tip}>
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isOnlySimulated ? "bg-amber-400" : "bg-emerald-400"
-                }`}
-                aria-hidden="true"
-              />
-              {provenanceLabel}
-            </span>
+                tabIndex={0}
+                className="hidden cursor-help items-center gap-1.5 text-xs text-ink-muted sm:inline-flex"
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: provenance.dot }}
+                  aria-hidden="true"
+                />
+                <span className="tabular-nums">{provenance.label}</span>
+              </span>
+            </Tooltip>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            {replayDone ? (
-              <button
-                type="button"
-                onClick={handleResetDemo}
-                disabled={replaying}
-                className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-500 hover:bg-surface-hover disabled:opacity-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                <span>{replaying ? "Resetting..." : "Reset Demo"}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleReplay}
-                disabled={replaying}
-                className="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-xs font-medium text-emerald-200 transition-colors hover:bg-emerald-500/25 disabled:opacity-50"
-              >
-                <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                <span>
-                  {replaying
-                    ? "Replaying..."
-                    : `Replay Demo +1d (${(health?.replayState.currentStep ?? 0) + 1}/${health?.replayState.maxSteps ?? 3})`}
-                </span>
-              </button>
-            )}
+          <div className="flex shrink-0 items-center gap-3">
+            <Link
+              href="/monitoring"
+              className="hidden text-xs text-ink-muted transition-colors hover:text-ink md:inline"
+            >
+              {health ? `${health.totalPosts.toLocaleString("en-US")} records` : "Sources"}
+            </Link>
+            <DropdownMenu
+              label={
+                busy
+                  ? "Updating…"
+                  : replayDone
+                    ? "Dataset · 3/3"
+                    : `Replay · ${replayStep}/${replayMax}`
+              }
+              icon={<Play className="h-3.5 w-3.5" strokeWidth={1.6} />}
+              items={[
+                {
+                  label: replayDone
+                    ? "All replay batches applied"
+                    : `Advance demo +1 day (${replayStep + 1}/${replayMax})`,
+                  icon: <Play className="h-3.5 w-3.5" strokeWidth={1.6} />,
+                  disabled: busy || replayDone,
+                  onSelect: () => {
+                    void handleReplay();
+                  },
+                },
+                {
+                  label: "Sync live API sources",
+                  icon: <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} />,
+                  disabled: busy,
+                  onSelect: () => {
+                    void handleSyncLive();
+                  },
+                },
+                {
+                  label: "Reset demo to baseline",
+                  icon: <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} />,
+                  separatorBefore: true,
+                  disabled: busy,
+                  onSelect: () => {
+                    void handleResetDemo();
+                  },
+                },
+              ]}
+            />
           </div>
         </header>
 
         <main
           id="main-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-5 outline-none lg:px-6"
+          className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 outline-none lg:px-8"
         >
           {children}
         </main>
       </div>
 
-      {/* Live region toast */}
       <div
         aria-live="polite"
         aria-atomic="true"
@@ -448,26 +546,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {toast && (
           <div
-            className={`pointer-events-auto rounded-md border bg-surface px-3.5 py-2.5 text-xs shadow-lg ${
-              toast.tone === "success"
-                ? "border-emerald-500/40"
-                : toast.tone === "error"
-                  ? "border-rose-500/40"
-                  : "border-line-strong"
+            className={`pointer-events-auto rounded-[10px] border bg-raised px-4 py-3 text-xs shadow-[0_14px_36px_rgba(0,0,0,0.5)] ${
+              toast.tone === "error" ? "border-danger/45" : "border-line-strong"
             }`}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="font-medium text-zinc-100">{toast.title}</p>
-                <p className="mt-0.5 leading-relaxed text-zinc-400">{toast.detail}</p>
+                <p className="font-medium text-ink">{toast.title}</p>
+                <p className="mt-0.5 leading-relaxed text-ink-secondary">
+                  {toast.detail}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setToast(null)}
                 aria-label="Dismiss notification"
-                className="rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+                className="rounded p-0.5 text-ink-muted hover:text-ink"
               >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                <X className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
               </button>
             </div>
           </div>

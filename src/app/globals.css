@@ -1,32 +1,130 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: var(--font-plex-sans), "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #09090b;
-  --color-shell: #0c0c0f;
-  --color-surface: #111114;
-  --color-surface-hover: #16161b;
-  --color-surface-elevated: #18181e;
-  --color-line: #202027;
-  --color-line-strong: #2d2d37;
-  --color-accent: #10b981;
-  --color-accent-soft: #34d399;
+  /* TrendRadar obsidian-slate neutral ramp (whisper-cool hue ~225deg, chroma <= 0.008) */
+  --color-canvas: #0b0d0f;
+  --color-rail: #0f1215;
+  --color-surface: #13171b;
+  --color-surface-hover: #171c22;
+  --color-raised: #1a2027;
+  --color-muted-fill: #15191e;
+
+  --color-ink: #eef1f4;
+  --color-ink-secondary: #a3adb8;
+  --color-ink-muted: #76828f;
+
+  --color-line-subtle: rgba(232, 238, 245, 0.06);
+  --color-line: rgba(232, 238, 245, 0.1);
+  --color-line-strong: rgba(232, 238, 245, 0.18);
+
+  /* Signal & non-judgmental data semantics */
+  --color-signal: #52bfb2;
+  --color-signal-deep: #2a8f83;
+  --color-signal-tint: rgba(82, 191, 178, 0.12);
+
+  --color-stage-accel: #52bfb2;
+  --color-stage-emerging: #7ba8d4;
+  --color-stage-established: #8d97a2;
+  --color-stage-declining: #c89a64;
+
+  --color-origin-live: #58b88f;
+  --color-origin-imported: #7ba8d4;
+  --color-origin-simulated: #c89a64;
+
+  --color-danger: #d46b6b;
+  --color-warning: #c89a64;
+  --color-info: #7ba8d4;
 }
 
-:root {
+/* Override UIArc foundation tokens so every installed @uiarc primitive speaks TrendRadar's visual system */
+:root,
+:root[data-theme="dark"] {
   color-scheme: dark;
-  accent-color: #10b981;
-  --scrollbar-track: #0c0c0f;
-  --scrollbar-thumb: #2b2b36;
+  accent-color: #3aa195;
+  caret-color: #52bfb2;
+
+  --background: #0b0d0f;
+  --surface: #13171b;
+  --surface-raised: #1a2027;
+  --surface-muted: #161b20;
+
+  --foreground: #eef1f4;
+  --text-secondary: #a3adb8;
+  --text-muted: #76828f;
+
+  --border: rgba(232, 238, 245, 0.11);
+  --border-subtle: rgba(232, 238, 245, 0.06);
+  --border-strong: rgba(232, 238, 245, 0.22);
+
+  /* Restrained mineral teal accent; primary buttons stay chalk ivory on obsidian */
+  --accent: #3aa195;
+  --accent-strong: #67cfc2;
+  --accent-subtle: rgba(82, 191, 178, 0.14);
+  --accent-foreground: #0b0d0f;
+
+  --control-on: #2c8f83;
+  --control-fill: #3aa195;
+  --control-glyph: #eef1f4;
+  --control-track: #252c34;
+  --control-track-hover: #2d3640;
+  --control-thumb: #eef1f4;
+  --control-thumb-on: #eef1f4;
+  --control-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --control-on-subtle: rgba(82, 191, 178, 0.14);
+
+  --success: #58b88f;
+  --warning: #c89a64;
+  --danger: #d46b6b;
+  --info: #7ba8d4;
+
+  --tone-teal: #52bfb2;
+  --tone-sky: #7ba8d4;
+  --tone-amber: #c89a64;
+  --tone-rose: #d46b6b;
+  --tone-green: #58b88f;
+
+  /* Crisp institutional nested radii (8 / 10 / 12px) */
+  --radius-control: 0.5rem;
+  --radius-panel: 0.625rem;
+  --radius-surface: 0.75rem;
+  --radius-pill: 9999px;
+
+  --control-height-sm: 1.625rem;
+  --control-height-md: 2rem;
+  --control-height-lg: 2.375rem;
+
+  --font-display: var(--font-plex-sans), "IBM Plex Sans", sans-serif;
+  --font-body: var(--font-plex-sans), "IBM Plex Sans", sans-serif;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --tracking-display: -0.02em;
+  --tracking-body: 0em;
+  --leading-display: 1.2;
+  --leading-body: 1.45;
+
+  --shadow-resting: none;
+  --shadow-raised: 0 6px 20px rgba(0, 0, 0, 0.36);
+  --shadow-floating: 0 16px 40px rgba(0, 0, 0, 0.52);
+
+  --focus-outline: #52bfb2;
+  --focus-outline-width: 2px;
+  --focus-outline-offset: 2px;
+
+  --scrollbar-track: #0f1215;
+  --scrollbar-thumb: #28303a;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
 }
 
 @supports not (scrollbar-color: auto) {
   :root,
-  .scroller {
+  .table-scroll {
     scrollbar-width: auto;
   }
   ::-webkit-scrollbar {
@@ -44,55 +142,145 @@
 
 html,
 body {
-  background-color: #09090b;
-  color: #f4f4f5;
+  background-color: var(--background);
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.5;
   min-height: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-:where(a, button, input, select, textarea, [tabindex="0"]):focus-visible {
-  outline: 2px solid #34d399;
-  outline-offset: 2px;
+a {
+  text-underline-offset: 3px;
 }
 
 ::selection {
-  background-color: rgba(16, 185, 129, 0.28);
-  color: #f4f4f5;
+  background-color: rgba(82, 191, 178, 0.28);
+  color: #eef1f4;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
+/* Shared architectural input & table classes inside @layer components so Tailwind utilities (e.g. pl-8) always override */
+@layer components {
+  .tr-input {
+    width: 100%;
+    height: 2rem;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    color: var(--foreground);
+    padding: 0 10px;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .tr-input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .tr-input:hover {
+    border-color: var(--border-strong);
+  }
+
+  .tr-input:focus {
+    border-color: var(--accent);
+    background-color: var(--surface-raised);
+    outline: none;
+  }
+
+  .tr-textarea {
+    width: 100%;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    color: var(--foreground);
+    padding: 8px 10px;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .tr-textarea::placeholder {
+    color: var(--text-muted);
+  }
+
+  .tr-textarea:focus {
+    border-color: var(--accent);
+    background-color: var(--surface-raised);
+    outline: none;
+  }
+}
+
 .table-scroll {
   overflow-x: auto;
   max-inline-size: 100%;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-color: var(--scrollbar-thumb) transparent;
   scrollbar-width: thin;
 }
 
+.tr-dialog-wide {
+  width: min(calc(100vw - 2rem), 540px) !important;
+}
+
+/* Subtle horizontal shimmer for skeleton placeholders — static under reduced motion */
+@keyframes tr-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.tr-skeleton {
+  background: linear-gradient(
+    90deg,
+    #14181d 25%,
+    #1b2128 50%,
+    #14181d 75%
+  );
+  background-size: 200% 100%;
+  animation: tr-shimmer 1.8s ease-in-out infinite;
+  border-radius: 4px;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .tr-skeleton {
+    animation: none;
+    background: #161b20;
+  }
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }
 
-/* Crisp printable report styling for /reports */
+/* Editorial white-paper layout for /reports printing */
 @media print {
-  :root {
+  :root,
+  :root[data-theme="dark"] {
     color-scheme: light;
+    --background: #ffffff;
+    --surface: #ffffff;
+    --foreground: #11161b;
+    --text-secondary: #3b4652;
+    --text-muted: #5a6672;
+    --border: #d5dce3;
+    --border-subtle: #e5eaf0;
   }
 
   html,
   body {
     background: #ffffff !important;
-    color: #111827 !important;
+    color: #11161b !important;
     font-size: 11px !important;
   }
 
@@ -100,18 +288,19 @@ body {
     display: none !important;
   }
 
-  .print-surface {
+  .print-sheet {
     background: #ffffff !important;
-    color: #111827 !important;
-    border-color: #d1d5db !important;
-    box-shadow: none !important;
+    color: #11161b !important;
+    border-color: #d5dce3 !important;
+    max-width: 100% !important;
+    padding: 0 !important;
   }
 
   .print-muted {
-    color: #4b5563 !important;
+    color: #424f5c !important;
   }
 
-  .print-break-inside-avoid {
+  .print-avoid-break {
     break-inside: avoid;
     page-break-inside: avoid;
   }
