@@ -61,12 +61,12 @@ export function Sparkline({
       aria-label={label}
       className="shrink-0 overflow-visible"
     >
-      <path d={areaPath} fill={stroke} fillOpacity={0.07} />
+      <path d={areaPath} fill={stroke} fillOpacity={0.12} />
       <path
         d={linePath}
         fill="none"
         stroke={stroke}
-        strokeWidth={1.35}
+        strokeWidth={1.7}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

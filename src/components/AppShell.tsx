@@ -3,7 +3,10 @@
 import {
   Activity,
   Bell,
-  BookOpenText,
+  Sparkles,
+  PanelLeft,
+  Database,
+  ChevronRight,
   Compass,
   FileText,
   LayoutGrid,
@@ -14,17 +17,18 @@ import {
   Settings,
   X,
 } from "lucide-react";
+import * as Drawer from "@radix-ui/react-dialog";
+import { Brand } from "./Brand";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import { Button } from "./arc/button/button";
+import { FindTopic } from "./FindTopic";
+import "./workspace.css";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { DropdownMenu } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { Tooltip } from "@/components/arc/tooltip/tooltip";
-import type {
-  OriginCounts,
-  ReplayResult,
-  ReplayState,
-  ResolvedAIProvider,
-} from "@/lib/types";
+import type { OriginCounts, ReplayResult, ReplayState, ResolvedAIProvider } from "@/lib/types";
 import { ORIGIN_COLORS } from "./Indicators";
 
 export const DATA_CHANGED_EVENT = "trendradar:data-changed";
@@ -51,9 +55,9 @@ const NAV_GROUPS = [
   {
     label: "Intelligence",
     items: [
-      { href: "/", label: "Overview", icon: LayoutGrid },
+      { href: "/overview", label: "Overview", icon: LayoutGrid },
       { href: "/trends", label: "Trend discovery", icon: Compass },
-      { href: "/ai-intelligence", label: "AI intelligence", icon: BookOpenText },
+      { href: "/ai-intelligence", label: "AI intelligence", icon: Sparkles },
     ],
   },
   {
@@ -67,7 +71,7 @@ const NAV_GROUPS = [
 ] as const;
 
 function routeHeading(pathname: string): string {
-  if (pathname === "/") return "Overview";
+  if (pathname === "/overview") return "Overview";
   if (pathname === "/trends") return "Trend discovery";
   if (pathname.startsWith("/trends/")) return "Trend dossier";
   if (pathname.startsWith("/monitoring")) return "Social monitoring";
@@ -78,41 +82,18 @@ function routeHeading(pathname: string): string {
   return "TrendRadar";
 }
 
-function BrandMark() {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <circle cx="12" cy="12" r="8.25" stroke="#424e5b" strokeWidth="1.35" />
-      <path
-        d="M12 3.75A8.25 8.25 0 0 1 20.25 12"
-        stroke="#52bfb2"
-        strokeWidth="1.65"
-        strokeLinecap="round"
-      />
-      <line
-        x1="12"
-        y1="12"
-        x2="17.2"
-        y2="6.8"
-        stroke="#eef1f4"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-      />
-      <circle cx="12" cy="12" r="1.6" fill="#52bfb2" />
-    </svg>
-  );
-}
-
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  if (pathname === "/") return children;
+  return <Workspace pathname={pathname}>{children}</Workspace>;
+}
+
+function Workspace({ pathname, children }: { pathname: string; children: React.ReactNode }) {
+  const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [healthFailed, setHealthFailed] = useState(false);
   const [health, setHealth] = useState<HealthSummary | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{
     tone: "ok" | "error";
@@ -123,11 +104,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const loadHealth = useCallback(async () => {
     try {
       const res = await fetch("/api/health", { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error();
       const data = (await res.json()) as HealthSummary;
       setHealth(data);
+      setHealthFailed(false);
     } catch {
-      // Retain previous telemetry on transient failure.
+      setHealthFailed(true);
     }
   }, []);
 
@@ -144,15 +126,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [loadHealth]);
 
   useEffect(() => {
-    if (!mobileOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMobileOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [mobileOpen]);
-
-  useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 6000);
     return () => window.clearTimeout(timer);
@@ -163,9 +136,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     try {
       const res = await fetch("/api/demo/replay", { method: "POST" });
       const data = (await res.json()) as
-        | ReplayResult
-        | { exhausted: true; message: string; maxSteps: number }
-        | { error: string };
+        ReplayResult | { exhausted: true; message: string; maxSteps: number } | { error: string };
       if (!res.ok || "error" in data) {
         setToast({
           tone: "error",
@@ -224,6 +195,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         detail: `Reset simulated dataset to Step 0 with ${data.inserted ?? 0} records.`,
       });
       notifyDataChanged();
+    } catch {
+      setToast({ tone: "error", title: "Update failed", detail: "Check your connection and try again." });
     } finally {
       setBusy(false);
     }
@@ -247,15 +220,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         });
         return;
       }
-      const statuses = (data.runs ?? [])
-        .map((r) => `${r.source}: ${r.status}`)
-        .join(", ");
+      const statuses = (data.runs ?? []).map((r) => `${r.source}: ${r.status}`).join(", ");
       setToast({
         tone: "ok",
         title: "Live sync checked",
         detail: `${statuses}. ${data.totalInserted ?? 0} inserted, ${data.totalDeduplicated ?? 0} deduplicated.`,
       });
       notifyDataChanged();
+    } catch {
+      setToast({ tone: "error", title: "Update failed", detail: "Check your connection and try again." });
     } finally {
       setBusy(false);
     }
@@ -265,236 +238,151 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const replayMax = health?.replayState.maxSteps ?? 3;
   const replayDone = replayStep >= replayMax;
 
-  const provenance = (() => {
-    if (!health) return { label: "Loading", dot: "#76828f", tip: "Reading SQLite index" };
-    const { live, imported, simulated } = health.origins;
-    const detail = `${live} live · ${imported} imported · ${simulated} simulated (${health.totalPosts} total)`;
-    if (live > 0 && simulated === 0 && imported === 0) {
-      return { label: `${live} live`, dot: ORIGIN_COLORS.live, tip: detail };
-    }
-    if (simulated > 0 && live === 0 && imported === 0) {
-      return { label: `${simulated} simulated`, dot: ORIGIN_COLORS.simulated, tip: detail };
-    }
-    if (imported > 0 && live === 0 && simulated === 0) {
-      return { label: `${imported} imported`, dot: ORIGIN_COLORS.imported, tip: detail };
-    }
-    return { label: `${health.totalPosts} mixed`, dot: "#52bfb2", tip: detail };
-  })();
-
-  const isSettingsActive = pathname.startsWith("/settings");
-
-  const renderNav = () => (
-    <div className="flex h-full flex-col bg-rail">
-      <div className="flex h-14 items-center justify-between border-b border-line px-4">
-        <Link
-          href="/"
-          onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.02em] text-ink"
-        >
-          <BrandMark />
-          <span>TrendRadar</span>
-        </Link>
-        <button
-          type="button"
-          onClick={() => setMobileOpen(false)}
-          aria-label="Close navigation"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-secondary hover:bg-raised hover:text-ink lg:hidden"
-        >
-          <X className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
-        </button>
+  const navigation = (mini: boolean) => (
+    <div className="workspace-nav">
+      <div className="rail-head">
+        <Brand />
+        <Drawer.Close aria-label="Close navigation" className="lg:hidden" tabIndex={mini ? -1 : 0}>
+          <X size={18} />
+        </Drawer.Close>
       </div>
-
-      <nav aria-label="Primary" className="flex-1 overflow-y-auto px-3 py-4">
-        <div className="space-y-6">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.label}>
-              <p className="mb-1.5 px-2.5 text-xs font-medium text-ink-muted">
-                {group.label}
-              </p>
-              <ul className="space-y-0.5">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  const active =
-                    item.href === "/"
-                      ? pathname === "/"
-                      : pathname === item.href || pathname.startsWith(`${item.href}/`);
-                  const showCount =
-                    item.href === "/alerts" &&
-                    health !== null &&
-                    health.unacknowledgedAlerts > 0;
-
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        onClick={() => setMobileOpen(false)}
-                        aria-current={active ? "page" : undefined}
-                        className={`relative flex h-9 items-center justify-between rounded-[6px] px-2.5 text-[13px] font-medium transition-colors ${
-                          active
-                            ? "bg-raised text-ink"
-                            : "text-ink-secondary hover:bg-surface hover:text-ink"
-                        }`}
-                      >
-                        {active && (
-                          <span
-                            className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-signal"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span className="flex items-center gap-2.5">
-                          <Icon
-                            className={`h-4 w-4 shrink-0 ${
-                              active ? "text-ink" : "text-ink-muted"
-                            }`}
-                            strokeWidth={1.5}
-                            aria-hidden="true"
-                          />
-                          <span>{item.label}</span>
-                        </span>
-                        {showCount && (
-                          <span className="font-mono text-xs tabular-nums text-ink-muted">
-                            {health.unacknowledgedAlerts}
-                          </span>
-                        )}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </div>
+      <nav aria-label="Workspace">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label}>
+            <h2>{group.label}</h2>
+            {group.items.map(({ href, label, icon: Icon }) => {
+              const active = pathname === href || pathname.startsWith(href + "/");
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-label={label}
+                  title={mini ? label : undefined}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <Icon size={17} strokeWidth={1.7} />
+                  <span>{label}</span>
+                  {href === "/alerts" && !!health?.unacknowledgedAlerts && (
+                    <b>{health.unacknowledgedAlerts}</b>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </nav>
-
-      <div className="border-t border-line px-3 py-3">
+      <div className="mt-auto">
         <Link
           href="/settings"
+          aria-label="Settings"
+          title={mini ? "Settings" : undefined}
+          aria-current={pathname === "/settings" ? "page" : undefined}
           onClick={() => setMobileOpen(false)}
-          aria-current={isSettingsActive ? "page" : undefined}
-          className={`relative mb-3 flex h-9 items-center gap-2.5 rounded-[6px] px-2.5 text-[13px] font-medium transition-colors ${
-            isSettingsActive
-              ? "bg-raised text-ink"
-              : "text-ink-secondary hover:bg-surface hover:text-ink"
-          }`}
         >
-          {isSettingsActive && (
-            <span
-              className="absolute left-0 top-2 bottom-2 w-[2px] rounded-r bg-signal"
-              aria-hidden="true"
-            />
-          )}
-          <Settings
-            className={`h-4 w-4 shrink-0 ${
-              isSettingsActive ? "text-ink" : "text-ink-muted"
-            }`}
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
+          <Settings size={17} strokeWidth={1.7} />
           <span>Settings</span>
         </Link>
-
-        <dl className="space-y-1.5 border-t border-line-subtle px-2.5 pt-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-ink-muted">Synthesis</dt>
-            <dd className="text-ink-secondary">
-              {health?.ai.activeProvider === "gemini"
-                ? "Gemini"
-                : health?.ai.activeProvider === "openai"
-                  ? "OpenAI"
-                  : "Rule-based"}
-            </dd>
+        {health && !mini && (
+          <div className="rail-info">
+            <Link
+              href="/monitoring"
+              onClick={() => setMobileOpen(false)}
+              className="flex items-center gap-2 text-ink hover:text-signal"
+            >
+              <Database size={15} /> Workspace data
+            </Link>
+            <p>
+              {health.totalPosts.toLocaleString("en-US")} records · {health.topicCount} topics
+            </p>
+            <p>
+              Analysis{" "}
+              <span className="float-right text-ink-secondary">
+                {health.ai.activeProvider === "rule-based"
+                  ? "Rule-based"
+                  : health.ai.activeProvider === "gemini"
+                    ? "Gemini"
+                    : "OpenAI"}
+              </span>
+            </p>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-ink-muted">Replay batch</dt>
-            <dd className="font-mono tabular-nums text-ink-secondary">
-              {health ? `${replayStep} / ${replayMax}` : "—"}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-ink-muted">Clusters</dt>
-            <dd className="font-mono tabular-nums text-ink-secondary">
-              {health ? health.topicCount : "—"}
-            </dd>
-          </div>
-        </dl>
+        )}
       </div>
     </div>
   );
 
   return (
-    <div className="flex min-h-screen bg-canvas text-ink">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[6px] focus:bg-ink focus:px-3 focus:py-1.5 focus:text-xs focus:font-medium focus:text-canvas"
-      >
-        Skip to main content
-      </a>
-
-      <aside className="print-hide hidden w-60 shrink-0 border-r border-line lg:block">
-        <div className="sticky top-0 h-screen">{renderNav()}</div>
-      </aside>
-
-      {mobileOpen && (
-        <div
-          className="print-hide fixed inset-0 z-40 flex lg:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Workspace navigation"
+    <Drawer.Root open={mobileOpen} onOpenChange={setMobileOpen}>
+      <div className="flex min-h-screen bg-canvas text-ink">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:bg-ink focus:p-2 focus:text-xs focus:text-canvas"
         >
-          <div
-            className="fixed inset-0 bg-black/65"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div className="relative z-10 h-full w-64 border-r border-line">
-            {renderNav()}
-          </div>
-        </div>
-      )}
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="print-hide sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b border-line bg-canvas px-4 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
+          Skip to main content
+        </a>
+        <aside data-mini={collapsed} className="workspace-rail print-hide hidden lg:block">
+          {navigation(collapsed)}
+        </aside>
+        <Drawer.Portal>
+          <Drawer.Overlay className="fixed inset-0 z-40 bg-black/65" />
+          <Drawer.Content className="fixed inset-y-0 left-0 z-50 w-64 bg-rail" aria-describedby={undefined}>
+            <Drawer.Title className="sr-only">Workspace navigation</Drawer.Title>
+            {navigation(false)}
+          </Drawer.Content>
+        </Drawer.Portal>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="workspace-header print-hide">
+            <Drawer.Trigger aria-label="Open navigation" className="p-1 lg:hidden">
+              <Menu size={20} />
+            </Drawer.Trigger>
             <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-surface text-ink-secondary hover:bg-raised hover:text-ink lg:hidden"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="hidden p-1 lg:block"
+              onClick={() => setCollapsed(!collapsed)}
             >
-              <Menu className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
+              <PanelLeft size={17} />
             </button>
-            <span className="truncate text-xs font-medium text-ink-secondary">
-              {routeHeading(pathname)}
-            </span>
-            <span className="hidden h-3.5 w-px bg-line sm:inline-block" aria-hidden="true" />
-            <Tooltip content={provenance.tip}>
-              <span
-                tabIndex={0}
-                className="hidden cursor-help items-center gap-1.5 text-xs text-ink-muted sm:inline-flex"
+            <div className="hidden items-center gap-3 text-[13px] sm:flex">
+              <span className="hidden xl:inline">Workspace</span>
+              <ChevronRight className="hidden xl:inline" size={13} />
+              <span className="text-ink">{routeHeading(pathname)}</span>
+            </div>
+            <FindTopic />
+            {healthFailed && (
+              <button className="text-xs text-warning" onClick={() => void loadHealth()}>
+                Retry status
+              </button>
+            )}
+            {!healthFailed && health && (
+              <Tooltip
+                content={
+                  health.origins.live +
+                  " live, " +
+                  health.origins.imported +
+                  " imported, " +
+                  health.origins.simulated +
+                  " simulated records"
+                }
               >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: provenance.dot }}
-                  aria-hidden="true"
-                />
-                <span className="tabular-nums">{provenance.label}</span>
-              </span>
-            </Tooltip>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-3">
-            <Link
-              href="/monitoring"
-              className="hidden text-xs text-ink-muted transition-colors hover:text-ink md:inline"
-            >
-              {health ? `${health.totalPosts.toLocaleString("en-US")} records` : "Sources"}
-            </Link>
+                <Link className="flex flex-wrap items-center gap-2" href="/monitoring">
+                  {(["live", "imported", "simulated"] as const)
+                    .filter((o) => health.origins[o] > 0)
+                    .map((o) => (
+                      <span
+                        key={o}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[.045em]"
+                        style={{ color: ORIGIN_COLORS[o] }}
+                      >
+                        <span className="size-1.5 rounded-full bg-current" />
+                        {o}
+                      </span>
+                    ))}
+                </Link>
+              </Tooltip>
+            )}
             <DropdownMenu
               label={
-                busy
-                  ? "Updating…"
-                  : replayDone
-                    ? "Dataset · 3/3"
-                    : `Replay · ${replayStep}/${replayMax}`
+                busy ? "Updating…" : replayDone ? "Dataset · 3/3" : `Replay · ${replayStep}/${replayMax}`
               }
               icon={<Play className="h-3.5 w-3.5" strokeWidth={1.6} />}
               items={[
@@ -522,53 +410,73 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   separatorBefore: true,
                   disabled: busy,
                   onSelect: () => {
-                    void handleResetDemo();
+                    setConfirmReset(true);
                   },
                 },
               ]}
             />
-          </div>
-        </header>
+          </header>
 
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 outline-none lg:px-8"
-        >
-          {children}
-        </main>
-      </div>
-
-      <div
-        aria-live="polite"
-        aria-atomic="true"
-        className="print-hide pointer-events-none fixed bottom-4 right-4 z-50 flex max-w-sm flex-col gap-2"
-      >
-        {toast && (
-          <div
-            className={`pointer-events-auto rounded-[10px] border bg-raised px-4 py-3 text-xs shadow-[0_14px_36px_rgba(0,0,0,0.5)] ${
-              toast.tone === "error" ? "border-danger/45" : "border-line-strong"
-            }`}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-medium text-ink">{toast.title}</p>
-                <p className="mt-0.5 leading-relaxed text-ink-secondary">
-                  {toast.detail}
-                </p>
+          <Dialog open={confirmReset} onOpenChange={setConfirmReset}>
+            <DialogContent
+              title="Reset the demo?"
+              description="This restores the simulated baseline and clears all alert history and cached briefs. Live and imported posts, alert rules and settings stay in place."
+            >
+              <div className="flex justify-end gap-3">
+                <Button variant="secondary" onClick={() => setConfirmReset(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    setConfirmReset(false);
+                    void handleResetDemo();
+                  }}
+                >
+                  Reset demo
+                </Button>
               </div>
-              <button
-                type="button"
-                onClick={() => setToast(null)}
-                aria-label="Dismiss notification"
-                className="rounded p-0.5 text-ink-muted hover:text-ink"
-              >
-                <X className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-              </button>
+            </DialogContent>
+          </Dialog>
+
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="mx-auto w-full max-w-[1620px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8"
+          >
+            {children}
+          </main>
+        </div>
+
+        <div
+          aria-live="polite"
+          aria-atomic="true"
+          className="print-hide pointer-events-none fixed bottom-4 right-4 left-4 ml-auto z-50 flex max-w-sm flex-col gap-2"
+        >
+          {toast && (
+            <div
+              className={`pointer-events-auto rounded-[10px] border bg-raised px-4 py-3 text-xs shadow-[0_14px_36px_rgba(0,0,0,0.5)] ${
+                toast.tone === "error" ? "border-danger/45" : "border-line-strong"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-medium text-ink">{toast.title}</p>
+                  <p className="mt-0.5 leading-relaxed text-ink-secondary">{toast.detail}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setToast(null)}
+                  aria-label="Dismiss notification"
+                  className="rounded p-0.5 text-ink-muted hover:text-ink"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
-    </div>
+    </Drawer.Root>
   );
 }

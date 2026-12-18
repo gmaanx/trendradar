@@ -44,6 +44,19 @@ describe("end-to-end SQLite pipeline, replay, alerts, AI, and reports", () => {
     process.env = { ...savedEnv };
   });
 
+  it("filters report activity and evidence by UTC period without changing scoring windows", async () => {
+    const week = await generateIntelligenceReport(db, "7d");
+    const full = await generateIntelligenceReport(db, "all");
+    expect(week.coverage.start).toBe("2026-12-07");
+    expect(week.coverage.end).toBe("2026-12-13");
+    expect(week.coverage.origins.simulated).toBe(103);
+    expect(Object.values(week.coverage.mentionsByTopic).reduce((a, b) => a + b, 0)).toBe(103);
+    expect(full.coverage.origins.simulated).toBe(336);
+    expect(week.topTrends[0].trendScore).toBe(full.topTrends[0].trendScore);
+    expect(week.evidence.length).toBeGreaterThan(0);
+    expect(week.evidence.every(t => t.posts.every(p => p.publishedAt >= week.coverage.start))).toBe(true);
+  });
+
   it("bootstraps deterministic demo data, deduplicates seed duplicates, and triggers initial alerts", () => {
     const origins = getOriginCounts(db);
     expect(origins.simulated).toBeGreaterThan(200);

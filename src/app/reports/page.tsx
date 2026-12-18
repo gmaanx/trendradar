@@ -1,332 +1,338 @@
 "use client";
 
-import { Download, Printer, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Download, Printer, RefreshCw } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/arc/button/button";
 import { Select } from "@/components/arc/select/select";
 import { DATA_CHANGED_EVENT } from "@/components/AppShell";
-import {
-  LifecycleIndicator,
-  OriginSummaryText,
-  ProviderIndicator,
-} from "@/components/Indicators";
+import { LifecycleIndicator, OriginSummaryText, ProviderIndicator } from "@/components/Indicators";
+import { briefText } from "@/components/InsightPanel";
 import { ErrorBanner, LoadingRows } from "@/components/States";
 import {
   formatCompact,
   formatDateTimeUtc,
   formatScore,
+  formatShortDate,
   formatSignedPct,
   originLabel,
   platformLabel,
 } from "@/lib/format";
 import type { IntelligenceReport } from "@/lib/services/reports";
+import styles from "./report.module.css";
+
+const labels = {
+  growthVelocity: "Velocity",
+  growthAcceleration: "Acceleration",
+  engagementVelocity: "Engagement",
+  novelty: "Novelty",
+  crossPlatform: "Cross-platform",
+  volumeSupport: "Volume",
+} as const;
+
+function period(start: string, end: string) {
+  if (!start || !end) return "No activity";
+  const firstYear = start.slice(0, 4);
+  const lastYear = end.slice(0, 4);
+  return `${formatShortDate(start)}${firstYear === lastYear ? "" : ", " + firstYear} – ${formatShortDate(end)}, ${lastYear}`;
+}
+
+function ReportSheet({ report }: { report: IntelligenceReport }) {
+  const { coverage, executiveInsight: insight, methodology, topTrends } = report;
+  const { payload } = insight;
+  const { start, end, origins, mentionsByTopic } = coverage;
+  const volume = origins.live + origins.imported + origins.simulated;
+  const count = Object.keys(mentionsByTopic).length;
+  const leading = topTrends.at(0);
+  const { recentDays, baselineDays } = methodology.windows;
+
+  return (
+    <article className={styles.sheet}>
+      <header className={styles.masthead}>
+        <h2>Market intelligence report</h2>
+        <span>{period(start, end)}</span>
+      </header>
+      <section className={styles.summary}>
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h3>Executive summary</h3>
+            <ProviderIndicator provider={insight.provider} model={insight.model} />
+          </div>
+          <p className={styles.headline}>{briefText(insight, payload.headline)}</p>
+          <p>{briefText(insight, payload.summary)}</p>
+          <p>{briefText(insight, payload.momentumExplanation)}</p>
+          {payload.fallbackReason && <p className="text-warning">{payload.fallbackReason}</p>}
+        </div>
+        <aside className={styles.coverage}>
+          <h3>Period activity</h3>
+          <dl>
+            <div>
+              <dt>Mentions</dt>
+              <dd>{volume.toLocaleString("en-US")}</dd>
+            </div>
+            <div>
+              <dt>Active topics</dt>
+              <dd>
+                {count} of {report.topicCount}
+              </dd>
+            </div>
+            <div>
+              <dt>Highest score</dt>
+              <dd>{leading ? formatScore(leading.trendScore) : "—"}</dd>
+            </div>
+          </dl>
+          <OriginSummaryText origins={origins} />
+          <p>
+            The period filters activity and evidence. Scores compare the latest {recentDays} days with the
+            prior {baselineDays} days. The summary covers the full dataset.
+          </p>
+        </aside>
+      </section>
+
+      <section>
+        <h3>Ranked trends</h3>
+        {topTrends.length ? (
+          <div
+            role="region"
+            aria-label="Report ranked trends"
+            tabIndex={0}
+            className={`table-scroll ${styles.table}`}
+          >
+            <table>
+              <caption className="sr-only">
+                Active topics ordered by trend score, with volume in the selected period
+              </caption>
+              <thead>
+                <tr>
+                  {[
+                    "#",
+                    "Topic",
+                    "Stage",
+                    "Score",
+                    "Velocity",
+                    "Eng. shift",
+                    "Confidence",
+                    "Period",
+                    "Recent / total",
+                  ].map((label) => (
+                    <th key={label} scope="col">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {topTrends.map((topic, i) => (
+                  <tr key={topic.id}>
+                    <td>{i + 1}</td>
+                    <th scope="row">
+                      <Link href={`/trends/${topic.id}`}>{topic.name}</Link>
+                    </th>
+                    <td>
+                      <LifecycleIndicator stage={topic.lifecycle} />
+                    </td>
+                    <td>
+                      <div className={styles.score}>
+                        <span>
+                          <i style={{ width: `${topic.trendScore}%` }} />
+                        </span>
+                        {formatScore(topic.trendScore)}
+                      </div>
+                    </td>
+                    <td className={topic.growthVelocity > 0 ? "text-signal" : "text-stage-declining"}>
+                      {formatSignedPct(topic.growthVelocity)}
+                    </td>
+                    <td>{formatSignedPct(topic.engagementVelocity)}</td>
+                    <td>{Math.round(topic.confidence)}%</td>
+                    <td>{mentionsByTopic[topic.id]}</td>
+                    <td>
+                      {topic.recentMentions} / {topic.mentionCount}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p>No posts were published in this period.</p>
+        )}
+      </section>
+
+      {report.actionableInsights.length > 0 && (
+        <section className={styles.actions}>
+          <h3>Recommended actions</h3>
+          <ul>
+            {report.actionableInsights.map(({ topicName, priority, recommendation }, i) => (
+              <li key={topTrends[i].id}>
+                <div>
+                  <Link href={`/trends/${topTrends[i].id}`}>{topicName}</Link>
+                  <span data-priority={priority}>
+                    {priority === "Watch" ? priority : `${priority} priority`}
+                  </span>
+                </div>
+                <p>
+                  {recommendation.replace(
+                    "platform(s)",
+                    topTrends[i].platformCount === 1 ? "platform" : "platforms",
+                  )}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {report.evidence.length > 0 && (
+        <section>
+          <h3>Supporting evidence</h3>
+          <div className={styles.sources}>
+            {report.evidence.map(({ topicName, topicId, posts }) => (
+              <div key={topicId}>
+                <h4>
+                  <Link href={`/trends/${topicId}`}>{topicName}</Link>
+                </h4>
+                <ul>
+                  {posts.map((post) => (
+                    <li key={post.dedupKey}>
+                      {post.origin !== "simulated" && post.sourceUrl ? (
+                        <a href={post.sourceUrl} rel="noopener noreferrer" target="_blank">
+                          {post.title} <ArrowUpRight className="inline" size={13} aria-hidden />
+                        </a>
+                      ) : (
+                        post.title
+                      )}
+                      <p>
+                        {platformLabel(post.platform)} · {originLabel(post.origin).toUpperCase()} ·{" "}
+                        {formatCompact(post.metrics.likes)} likes · {post.publishedAt.slice(0, 10)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className={styles.method}>
+        <h3>Scoring methodology</h3>
+        <dl>
+          {(Object.keys(labels) as Array<keyof typeof labels>).map((key) => (
+            <div key={key}>
+              <dt>{labels[key]}</dt>
+              <dd>{Math.round(methodology.weights[key] * 100)}%</dd>
+            </div>
+          ))}
+        </dl>
+        <p>{methodology.formulaSummary}</p>
+        <ul>
+          {methodology.safeguards.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
+      </section>
+      <footer>
+        <span>TrendRadar</span>
+        <span>Prepared {formatDateTimeUtc(report.generatedAt)}</span>
+      </footer>
+    </article>
+  );
+}
 
 export default function ReportsPage() {
   const [range, setRange] = useState("30d");
   const [report, setReport] = useState<IntelligenceReport | null>(null);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const active = useRef<AbortController | null>(null);
+
+  const loadReport = useCallback(async (next: string, announce = true) => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setRange(next);
+    setLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`/api/reports?range=${encodeURIComponent(next)}&format=json`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok) throw new Error(result.error || "Could not prepare the report.");
+      setReport(result);
+      if (announce) setNotice("Report updated");
+    } catch (err) {
+      if (!controller.signal.aborted)
+        setError(err instanceof Error ? err.message : "Could not prepare the report.");
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     document.title = "Reports · TrendRadar";
-  }, []);
-
-  const loadReport = useCallback(async () => {
-    setError(null);
-    try {
-      const res = await fetch(
-        `/api/reports?range=${encodeURIComponent(range)}&format=json`,
-        { cache: "no-store" },
-      );
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to generate report");
-      setReport(json as IntelligenceReport);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to generate report");
-    } finally {
-      setLoading(false);
-    }
-  }, [range]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadReport();
-    }, 0);
-    return () => window.clearTimeout(timer);
+    const timer = window.setTimeout(() => void loadReport("30d", false), 0);
+    return () => {
+      window.clearTimeout(timer);
+      active.current?.abort();
+    };
   }, [loadReport]);
 
   useEffect(() => {
-    const handler = () => void loadReport();
+    const handler = () => void loadReport(range);
     window.addEventListener(DATA_CHANGED_EVENT, handler);
     return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
-  }, [loadReport]);
+  }, [range, loadReport]);
 
   return (
-    <div className="space-y-6">
-      <div className="print-hide flex flex-wrap items-end justify-between gap-4">
+    <div className="space-y-5">
+      <header className="page-head print-hide">
         <div>
-          <h1 className="text-xl font-medium tracking-[-0.02em] text-ink">
-            Reports
-          </h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            Timestamped intelligence briefing compiled from the current SQLite dataset
-          </p>
+          <h1>Reports</h1>
+          <p>Review market activity and share the findings.</p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="w-[144px]">
-            <Select
-              label="Report range"
-              hideLabel
-              value={range}
-              onValueChange={setRange}
-              options={[
-                { value: "7d", label: "Last 7 days" },
-                { value: "14d", label: "Last 14 days" },
-                { value: "30d", label: "Last 30 days" },
-                { value: "all", label: "Full dataset" },
-              ]}
-            />
-          </div>
-
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void loadReport()}
-            loading={loading && report !== null}
-          >
-            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-            Refresh
+        <div className={styles.controls}>
+          <Select
+            label="Report range"
+            hideLabel
+            value={range}
+            onValueChange={(value) => void loadReport(value)}
+            options={[
+              { value: "7d", label: "Last 7 days" },
+              { value: "14d", label: "Last 14 days" },
+              { value: "30d", label: "Last 30 days" },
+              { value: "all", label: "Full dataset" },
+            ]}
+          />
+          <Button size="sm" variant="ghost" onClick={() => void loadReport(range)} loading={loading}>
+            <RefreshCw size={14} aria-hidden /> Refresh
           </Button>
-
-          <a
-            href={`/api/reports?range=${encodeURIComponent(range)}&format=csv`}
-            download
-            className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-line-strong hover:bg-muted-fill"
-          >
-            <Download className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-            Export CSV
+          <a href="/api/reports?format=csv" download onClick={() => setNotice("Requested all trends as CSV")}>
+            <Download size={14} aria-hidden /> Export CSV (all)
           </a>
-
-          <Button variant="primary" size="sm" onClick={() => window.print()}>
-            <Printer className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-            Print / Save PDF
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={loading || !report || Boolean(error)}
+            onClick={() => window.print()}
+          >
+            <Printer size={14} aria-hidden /> Print / Save PDF
           </Button>
         </div>
+      </header>
+      {error && <ErrorBanner message={error} onRetry={() => void loadReport(range)} />}
+      <div aria-live="polite" className="sr-only print-hide">
+        {notice}
       </div>
-
-      {error && <ErrorBanner message={error} onRetry={loadReport} />}
-
-      {loading && !report ? (
-        <LoadingRows rows={8} label="Generating intelligence report" />
-      ) : report ? (
-        <article className="print-sheet mx-auto max-w-[960px] space-y-8 rounded-[10px] border border-line bg-surface px-6 py-8 sm:px-10">
-          {/* Editorial masthead (no uppercase eyebrow above heading) */}
-          <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-6">
-            <div className="space-y-1.5">
-              <h2 className="text-2xl font-medium tracking-[-0.025em] text-ink">
-                Emerging signal and momentum report
-              </h2>
-              <p className="text-xs text-ink-muted print-muted">
-                Prepared {formatDateTimeUtc(report.generatedAt)} ·{" "}
-                {report.range === "all" ? "full span" : `${report.range} window`} ·{" "}
-                {report.totalMentions.toLocaleString("en-US")} normalized records across{" "}
-                {report.topicCount} clusters
-              </p>
-            </div>
-            <div className="flex flex-col items-start gap-2 sm:items-end">
-              <ProviderIndicator
-                provider={report.executiveInsight.provider}
-                model={report.executiveInsight.model}
-              />
-              <OriginSummaryText origins={report.origins} />
-            </div>
-          </header>
-
-          {/* 1. Executive summary */}
-          <section className="print-avoid-break max-w-[74ch] space-y-2.5">
-            <h3 className="text-sm font-medium text-ink">1. Executive summary</h3>
-            <p className="text-[15px] font-medium leading-snug text-ink">
-              {report.executiveInsight.payload.headline}
-            </p>
-            <p className="text-[13px] leading-relaxed text-ink-secondary print-muted">
-              {report.executiveInsight.payload.summary}
-            </p>
-            <p className="text-[13px] leading-relaxed text-ink-secondary print-muted">
-              {report.executiveInsight.payload.momentumExplanation}
-            </p>
-          </section>
-
-          {/* 2. Ranked trends */}
-          <section className="print-avoid-break space-y-3 border-t border-line-subtle pt-6">
-            <h3 className="text-sm font-medium text-ink">2. Ranked trends</h3>
-            <div
-              tabIndex={0}
-              role="region"
-              aria-label="Report ranked trends"
-              className="table-scroll"
-            >
-              <table className="w-full min-w-[660px] border-collapse text-left text-xs">
-                <caption className="sr-only">Ranked trends included in this report</caption>
-                <thead>
-                  <tr className="border-b border-line text-ink-muted">
-                    <th scope="col" className="w-8 py-2 pr-2 font-medium">#</th>
-                    <th scope="col" className="py-2 pr-4 font-medium">Topic</th>
-                    <th scope="col" className="py-2 pr-4 font-medium">Stage</th>
-                    <th scope="col" className="py-2 pr-4 text-right font-medium">Score</th>
-                    <th scope="col" className="py-2 pr-4 text-right font-medium">Velocity</th>
-                    <th scope="col" className="py-2 pr-4 text-right font-medium">Eng. shift</th>
-                    <th scope="col" className="py-2 pr-4 text-right font-medium">Confidence</th>
-                    <th scope="col" className="py-2 text-right font-medium">Recent / total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line-subtle">
-                  {report.topTrends.map((t, idx) => (
-                    <tr key={t.id}>
-                      <td className="py-2.5 pr-2 font-mono tabular-nums text-ink-muted">
-                        {idx + 1}
-                      </td>
-                      <th scope="row" className="py-2.5 pr-4 font-medium text-ink">
-                        <Link href={`/trends/${t.id}`} className="hover:text-signal">
-                          {t.name}
-                        </Link>
-                      </th>
-                      <td className="py-2.5 pr-4">
-                        <LifecycleIndicator stage={t.lifecycle} />
-                      </td>
-                      <td className="py-2.5 pr-4 text-right font-mono font-medium tabular-nums text-ink">
-                        {formatScore(t.trendScore)}
-                      </td>
-                      <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
-                        {formatSignedPct(t.growthVelocity)}
-                      </td>
-                      <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
-                        {formatSignedPct(t.engagementVelocity)}
-                      </td>
-                      <td className="py-2.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
-                        {Math.round(t.confidence)}%
-                      </td>
-                      <td className="py-2.5 text-right font-mono tabular-nums text-ink-muted">
-                        {t.recentMentions} / {t.mentionCount}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          {/* 3. Recommendations */}
-          <section className="print-avoid-break space-y-3 border-t border-line-subtle pt-6">
-            <h3 className="text-sm font-medium text-ink">
-              3. Actionable recommendations
-            </h3>
-            <ul className="divide-y divide-line-subtle">
-              {report.actionableInsights.map((item) => (
-                <li
-                  key={item.topicName}
-                  className="grid grid-cols-1 gap-1 py-3 text-xs sm:grid-cols-12 sm:gap-4"
-                >
-                  <span className="font-medium text-ink-muted sm:col-span-2">
-                    {item.priority} priority
-                  </span>
-                  <div className="sm:col-span-10">
-                    <p className="font-medium text-ink">{item.topicName}</p>
-                    <p className="mt-0.5 leading-relaxed text-ink-secondary print-muted">
-                      {item.recommendation}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          {/* 4. Evidence */}
-          <section className="print-avoid-break space-y-4 border-t border-line-subtle pt-6">
-            <h3 className="text-sm font-medium text-ink">
-              4. Supporting evidence highlights
-            </h3>
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              {report.evidence.map((group) => (
-                <div key={group.topicId} className="space-y-2 border-t border-line pt-3">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h4 className="text-xs font-medium text-ink">{group.topicName}</h4>
-                    <span className="font-mono text-xs tabular-nums text-ink-muted">
-                      {formatScore(group.trendScore)} / 100
-                    </span>
-                  </div>
-                  <ul className="space-y-2 text-xs text-ink-secondary print-muted">
-                    {group.posts.map((post) => (
-                      <li key={post.dedupKey}>
-                        <p className="leading-snug text-ink">{post.title}</p>
-                        <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
-                          {platformLabel(post.platform)} · {originLabel(post.origin)} ·{" "}
-                          {formatCompact(post.metrics.likes)} likes ·{" "}
-                          {post.publishedAt.slice(0, 10)}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* 5. Methodology */}
-          <section className="print-avoid-break space-y-3 border-t border-line pt-6">
-            <h3 className="text-sm font-medium text-ink">
-              5. Scoring methodology and safeguards
-            </h3>
-            <p className="font-mono text-xs leading-relaxed text-ink-secondary print-muted">
-              {report.methodology.formulaSummary}
-            </p>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 border-y border-line-subtle py-3 text-xs sm:grid-cols-3 lg:grid-cols-6">
-              <div>
-                <dt className="text-ink-muted">Velocity</dt>
-                <dd className="font-mono tabular-nums text-ink">
-                  {Math.round(report.methodology.weights.growthVelocity * 100)}%
-                </dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">Acceleration</dt>
-                <dd className="font-mono tabular-nums text-ink">
-                  {Math.round(report.methodology.weights.growthAcceleration * 100)}%
-                </dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">Engagement</dt>
-                <dd className="font-mono tabular-nums text-ink">
-                  {Math.round(report.methodology.weights.engagementVelocity * 100)}%
-                </dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">Novelty</dt>
-                <dd className="font-mono tabular-nums text-ink">
-                  {Math.round(report.methodology.weights.novelty * 100)}%
-                </dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">Cross-platform</dt>
-                <dd className="font-mono tabular-nums text-ink">
-                  {Math.round(report.methodology.weights.crossPlatform * 100)}%
-                </dd>
-              </div>
-              <div>
-                <dt className="text-ink-muted">Volume</dt>
-                <dd className="font-mono tabular-nums text-ink">
-                  {Math.round(report.methodology.weights.volumeSupport * 100)}%
-                </dd>
-              </div>
-            </dl>
-            <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-ink-secondary print-muted">
-              {report.methodology.safeguards.map((item, idx) => (
-                <li key={idx}>{item}</li>
-              ))}
-            </ul>
-          </section>
-        </article>
-      ) : null}
+      {loading ? (
+        <LoadingRows rows={8} label="Preparing report" />
+      ) : (
+        !error && report && <ReportSheet report={report} />
+      )}
     </div>
   );
 }

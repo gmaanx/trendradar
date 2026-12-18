@@ -3,42 +3,22 @@
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/arc/button/button";
 
-export function LoadingRows({
-  rows = 5,
-  label = "Loading data",
-}: {
-  rows?: number;
-  label?: string;
-}) {
+export function LoadingRows({ rows = 5, label = "Loading data" }: { rows?: number; label?: string }) {
   return (
     <div className="space-y-3 py-4" role="status" aria-label={label}>
       <div className="tr-skeleton h-4 w-44" />
       <div className="space-y-2 pt-1">
         {Array.from({ length: rows }).map((_, i) => (
-          <div
-            key={i}
-            className="tr-skeleton h-9 w-full"
-            style={{ opacity: Math.max(0.35, 1 - i * 0.11) }}
-          />
+          <div key={i} className="tr-skeleton h-9 w-full" style={{ opacity: Math.max(0.35, 1 - i * 0.11) }} />
         ))}
       </div>
     </div>
   );
 }
 
-export function LoadingPanel({
-  rows = 4,
-  label = "Loading panel",
-}: {
-  rows?: number;
-  label?: string;
-}) {
+export function LoadingPanel({ rows = 4, label = "Loading panel" }: { rows?: number; label?: string }) {
   return (
-    <div
-      className="border-t border-line py-4"
-      role="status"
-      aria-label={label}
-    >
+    <div className="border-t border-line py-4" role="status" aria-label={label}>
       <div className="tr-skeleton mb-3 h-4 w-36" />
       <div className="space-y-2">
         {Array.from({ length: rows }).map((_, i) => (
@@ -49,13 +29,7 @@ export function LoadingPanel({
   );
 }
 
-export function ErrorBanner({
-  message,
-  onRetry,
-}: {
-  message: string;
-  onRetry?: () => void;
-}) {
+export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <div
       role="alert"
@@ -87,9 +61,7 @@ export function EmptyState({
   return (
     <div className="flex flex-col items-center justify-center rounded-[8px] border border-dashed border-line px-6 py-12 text-center">
       <p className="text-sm font-medium text-ink">{title}</p>
-      <p className="mt-1 max-w-md text-xs leading-relaxed text-ink-muted">
-        {description}
-      </p>
+      <p className="mt-1 max-w-md text-xs leading-relaxed text-ink-muted">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );

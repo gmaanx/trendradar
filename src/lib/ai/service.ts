@@ -270,29 +270,29 @@ function buildRuleBasedExecutiveInsight(
   const top = topics[0];
 
   const headline = top
-    ? `${top.name} leads momentum at ${top.trendScore.toFixed(1)}/100; ${accelerating.length + emergingCredible.length} credible upward topic(s) active`
+    ? `${top.name} leads with a momentum score of ${top.trendScore.toFixed(1)}`
     : "No indexed topics available for executive synthesis";
 
   const summary =
     `Across ${total.toLocaleString("en-US")} normalized records (${formatOriginSummary(origins)}) grouped into ` +
-    `${topics.length} topic cluster(s), TrendRadar identifies ${accelerating.length} accelerating, ` +
-    `${emergingCredible.length} verified emerging, ${topics.filter((t) => t.lifecycle === "Established").length} established, ` +
-    `and ${declining.length} declining topic(s). ` +
+    `${topics.length} topics, TrendRadar identifies ${accelerating.length} accelerating, ` +
+    `${emergingCredible.length} emerging with sufficient volume, ${topics.filter((t) => t.lifecycle === "Established").length} established, ` +
+    `and ${declining.length} declining. ` +
     (lowSample.length > 0
-      ? `${lowSample.length} low-volume cluster(s) (${lowSample.map((t) => t.name).join(", ")}) were automatically confidence-damped so tiny spikes do not dominate rankings.`
+      ? `The confidence adjustment reduced scores for topics with limited evidence, including ${lowSample[0].name}.`
       : "");
 
   const momentumExplanation = top
-    ? `Rank #1 ${top.name} (${top.lifecycle}) grew ${formatSignedPct(top.growthVelocity)} with ` +
+    ? `Daily mentions of ${top.name} changed by ${formatSignedPct(top.growthVelocity)} against baseline, with ` +
       `${top.recentMentions} recent mentions (${top.confidence.toFixed(0)}% confidence). ` +
       (emergingCredible.length > 0
-        ? `Early-stage inflection signals appear in ${emergingCredible
+        ? `Emerging topics include ${emergingCredible
             .slice(0, 2)
             .map((t) => `${t.name} (${t.trendScore.toFixed(1)}/100, ${formatSignedPct(t.growthVelocity)})`)
             .join(" and ")}. `
         : "") +
       (spikeDecay.length > 0
-        ? `Transient outlier dampening flagged ${spikeDecay.map((t) => `${t.name} (${t.trendScore.toFixed(1)}/100)`).join(", ")}, preventing a short-lived viral spike from outranking sustained signals.`
+        ? `The spike guard reduced the scores for ${spikeDecay.map((t) => `${t.name} (${t.trendScore.toFixed(1)}/100)`).join(", ")}, preventing a short-lived viral spike from outranking sustained signals.`
         : "")
     : "Ingest records via live API sync, CSV import, or demo dataset reset to compute momentum rankings.";
 
@@ -300,7 +300,7 @@ function buildRuleBasedExecutiveInsight(
     `${t.name} (${t.lifecycle}, ${t.trendScore.toFixed(1)}/100): monitor keywords ${t.keywords
       .slice(0, 3)
       .map((k) => `"${k.term}"`)
-      .join(", ")} across ${t.platformCount} platform(s).`,
+      .join(", ")} across ${t.platformCount} ${t.platformCount===1?"platform":"platforms"}.`,
   );
 
   const contentRecommendations = [
@@ -315,7 +315,7 @@ function buildRuleBasedExecutiveInsight(
 
   const risks = [
     origins.live === 0
-      ? `Dataset provenance: currently ${origins.simulated} simulated and ${origins.imported} imported record(s) with 0 live API records. Configure YOUTUBE_API_KEY or Reddit OAuth2 credentials in .env.local for live ingestion.`
+      ? `Dataset provenance: currently ${origins.simulated} simulated and ${origins.imported} imported records. No live API records are present. Configure YOUTUBE_API_KEY or Reddit OAuth2 credentials in .env.local for live ingestion.`
       : `Mixed dataset provenance: ${formatOriginSummary(origins)}. Review origin tags before external reporting.`,
     spikeDecay.length > 0
       ? `Filtered noise: ${spikeDecay.map((t) => t.name).join(", ")} exhibited outlier engagement followed by rapid decay.`

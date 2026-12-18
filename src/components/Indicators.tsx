@@ -2,13 +2,7 @@
 
 import { ArrowDownRight, ArrowUpRight, Info, Minus } from "lucide-react";
 import { Tooltip } from "@/components/arc/tooltip/tooltip";
-import {
-  formatScore,
-  formatSignedPct,
-  formatSignedPts,
-  originLabel,
-  platformLabel,
-} from "@/lib/format";
+import { formatScore, formatSignedPct, formatSignedPts, originLabel, platformLabel } from "@/lib/format";
 import type {
   AlertSeverity,
   CollectionRun,
@@ -21,23 +15,23 @@ import type {
 } from "@/lib/types";
 
 export const STAGE_COLORS: Record<LifecycleStage, string> = {
-  Accelerating: "#52bfb2",
-  Emerging: "#7ba8d4",
-  Established: "#8d97a2",
-  Declining: "#c89a64",
+  Accelerating: "#70dfc2",
+  Emerging: "#92adff",
+  Established: "#adb4c4",
+  Declining: "#f3b671",
 };
 
 export const PLATFORM_COLORS: Record<string, string> = {
-  youtube: "#52bfb2",
-  reddit: "#7ba8d4",
+  youtube: "#70dfc2",
+  reddit: "#92adff",
   community: "#96a0ab",
-  csv: "#c89a64",
+  csv: "#f3b671",
 };
 
 export const ORIGIN_COLORS: Record<DataOrigin, string> = {
-  live: "#58b88f",
-  imported: "#7ba8d4",
-  simulated: "#c89a64",
+  live: "#79dcae",
+  imported: "#92adff",
+  simulated: "#f3b671",
 };
 
 export function LifecycleIndicator({
@@ -49,29 +43,20 @@ export function LifecycleIndicator({
 }) {
   return (
     <span
-      className={
-        bordered
-          ? "inline-flex items-center gap-1.5 rounded border border-line bg-muted-fill px-2 py-0.5 text-xs font-medium text-ink"
-          : "inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-ink-secondary"
-      }
+      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium"
+      style={{
+        color: STAGE_COLORS[stage],
+        backgroundColor: STAGE_COLORS[stage] + "14",
+        border: bordered ? "1px solid " + STAGE_COLORS[stage] + "44" : undefined,
+      }}
     >
-      <span
-        className="h-1.5 w-1.5 shrink-0 rounded-full"
-        style={{ backgroundColor: STAGE_COLORS[stage] }}
-        aria-hidden="true"
-      />
+      <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
       <span>{stage}</span>
     </span>
   );
 }
 
-export function OriginIndicator({
-  origin,
-  count,
-}: {
-  origin: DataOrigin;
-  count?: number;
-}) {
+export function OriginIndicator({ origin, count }: { origin: DataOrigin; count?: number }) {
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-ink-secondary">
       <span
@@ -80,9 +65,7 @@ export function OriginIndicator({
         aria-hidden="true"
       />
       <span>{originLabel(origin)}</span>
-      {count !== undefined && (
-        <span className="font-mono tabular-nums text-ink-muted">{count}</span>
-      )}
+      {count !== undefined && <span className="font-mono tabular-nums text-ink-muted">{count}</span>}
     </span>
   );
 }
@@ -156,9 +139,9 @@ export function OriginCompactTag({ origins }: { origins: OriginCounts }) {
 
 export function SeverityIndicator({ severity }: { severity: AlertSeverity }) {
   const map: Record<AlertSeverity, { label: string; color: string }> = {
-    critical: { label: "Critical", color: "#d46b6b" },
-    warning: { label: "Warning", color: "#c89a64" },
-    info: { label: "Note", color: "#7ba8d4" },
+    critical: { label: "Critical", color: "#ff8f90" },
+    warning: { label: "Warning", color: "#f3b671" },
+    info: { label: "Note", color: "#92adff" },
   };
   const item = map[severity];
   return (
@@ -175,10 +158,10 @@ export function SeverityIndicator({ severity }: { severity: AlertSeverity }) {
 
 export function RunStatusIndicator({ status }: { status: CollectionRun["status"] }) {
   const map: Record<CollectionRun["status"], { label: string; color: string }> = {
-    success: { label: "Success", color: "#58b88f" },
-    partial: { label: "Partial", color: "#c89a64" },
-    skipped: { label: "Skipped", color: "#76828f" },
-    error: { label: "Failed", color: "#d46b6b" },
+    success: { label: "Success", color: "#79dcae" },
+    partial: { label: "Partial", color: "#f3b671" },
+    skipped: { label: "Skipped", color: "#959eae" },
+    error: { label: "Failed", color: "#ff8f90" },
     unsupported: { label: "Stub", color: "#5a6572" },
   };
   const item = map[status];
@@ -194,26 +177,14 @@ export function RunStatusIndicator({ status }: { status: CollectionRun["status"]
   );
 }
 
-export function ProviderIndicator({
-  provider,
-  model,
-}: {
-  provider: ResolvedAIProvider;
-  model?: string;
-}) {
-  const label =
-    provider === "gemini"
-      ? "Gemini"
-      : provider === "openai"
-        ? "OpenAI"
-        : "Rule-based mode";
+export function ProviderIndicator({ provider, model }: { provider: ResolvedAIProvider; model?: string }) {
+  const label = provider === "gemini" ? "Gemini" : provider === "openai" ? "OpenAI" : "Rule-based mode";
   return (
     <span className="inline-flex items-center gap-1.5 rounded border border-line bg-muted-fill px-2 py-0.5 text-xs text-ink-secondary">
       <span
         className="h-1.5 w-1.5 rounded-full"
         style={{
-          backgroundColor:
-            provider === "rule-based" ? "#8d97a2" : "#52bfb2",
+          backgroundColor: provider === "rule-based" ? "#adb4c4" : "#70dfc2",
         }}
         aria-hidden="true"
       />
@@ -269,61 +240,46 @@ export function QualityNotes({ flags }: { flags: QualityFlags }) {
   );
 }
 
-export function PlatformCoverage({
-  platforms,
-}: {
-  platforms: PlatformBreakdownItem[];
-}) {
+export function PlatformCoverage({ platforms }: { platforms: PlatformBreakdownItem[] }) {
   const summary = platforms
     .map((p) => `${platformLabel(p.platform)}: ${p.mentions} (${p.sharePct}%)`)
     .join(" · ");
 
   return (
     <Tooltip content={summary || "No platform records"}>
-      <span
-        tabIndex={0}
-        className="inline-flex cursor-help items-center gap-1.5 text-xs text-ink-secondary"
-      >
+      <span tabIndex={0} className="inline-flex cursor-help items-center gap-1.5 text-xs text-ink-secondary">
         <span className="inline-flex items-center gap-1" aria-hidden="true">
           {platforms.map((p) => (
             <span
               key={p.platform}
               className="h-2 w-2 rounded-[2px]"
-              style={{ backgroundColor: PLATFORM_COLORS[p.platform] ?? "#8d97a2" }}
+              style={{ backgroundColor: PLATFORM_COLORS[p.platform] ?? "#adb4c4" }}
             />
           ))}
         </span>
-        <span className="font-mono tabular-nums text-ink-muted">
-          {platforms.length}
-        </span>
+        <span className="font-mono tabular-nums text-ink-muted">{platforms.length}</span>
       </span>
     </Tooltip>
   );
 }
 
-export function ScoreMeter({
-  score,
-  stage,
-}: {
-  score: number;
-  stage: LifecycleStage;
-}) {
+export function ScoreMeter({ score, stage }: { score: number; stage: LifecycleStage }) {
   const pct = Math.min(100, Math.max(0, score));
   const fill =
     stage === "Accelerating"
-      ? "#52bfb2"
+      ? "#70dfc2"
       : stage === "Emerging"
-        ? "#7ba8d4"
+        ? "#92adff"
         : stage === "Declining"
-          ? "#c89a64"
+          ? "#f3b671"
           : "#6c7783";
 
   return (
     <div className="flex w-28 items-center gap-2.5">
-      <span className="w-9 text-right font-mono text-xs font-medium tabular-nums text-ink">
+      <span className="w-9 text-right text-[13px] font-semibold tabular-nums text-ink">
         {formatScore(score)}
       </span>
-      <div className="h-[3px] flex-1 overflow-hidden rounded-full bg-raised">
+      <div className="h-1.5 flex-1 overflow-hidden rounded-sm bg-raised">
         <div
           className="h-full rounded-full transition-[width] duration-300"
           style={{ width: `${pct}%`, backgroundColor: fill }}
@@ -363,18 +319,14 @@ export function MetricDelta({
           ? "text-stage-declining"
           : "text-ink-secondary";
 
-  const Icon =
-    value > 5 ? ArrowUpRight : value < -5 ? ArrowDownRight : Minus;
+  const Icon = value > 5 ? ArrowUpRight : value < -5 ? ArrowDownRight : Minus;
 
-  const sizeClass =
-    size === "lg"
-      ? "gap-1 text-xl font-medium tracking-[-0.02em]"
-      : "gap-0.5 text-xs";
+  const sizeClass = size === "lg" ? "gap-1 text-xl font-medium tracking-[-0.02em]" : "gap-0.5 text-[13px]";
   const iconClass = size === "lg" ? "h-4 w-4" : "h-3 w-3";
 
   return (
     <span
-      className={`inline-flex items-center justify-end whitespace-nowrap font-mono tabular-nums ${sizeClass} ${tone}`}
+      className={`inline-flex items-center justify-end whitespace-nowrap tabular-nums ${sizeClass} ${tone}`}
     >
       {showIcon && (
         <Icon className={`${iconClass} shrink-0 opacity-80`} strokeWidth={1.6} aria-hidden="true" />

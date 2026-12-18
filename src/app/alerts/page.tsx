@@ -1,13 +1,10 @@
 "use client";
 
-import { Check, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Info, OctagonAlert, Plus, Trash2, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/arc/button/button";
-import {
-  Dialog,
-  DialogContent,
-} from "@/components/arc/dialog/dialog";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/arc/dialog/dialog";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
 import { Switch } from "@/components/arc/switch/switch";
@@ -15,12 +12,7 @@ import { DATA_CHANGED_EVENT, notifyDataChanged } from "@/components/AppShell";
 import { SeverityIndicator } from "@/components/Indicators";
 import { EmptyState, ErrorBanner, LoadingRows } from "@/components/States";
 import { formatDateTimeUtc } from "@/lib/format";
-import type {
-  AlertEvent,
-  AlertRule,
-  AlertRuleType,
-  AlertSeverity,
-} from "@/lib/types";
+import type { AlertEvent, AlertRule, AlertRuleType, AlertSeverity } from "@/lib/types";
 
 interface AlertsResponse {
   rules: AlertRule[];
@@ -33,9 +25,9 @@ function ruleSummary(rule: AlertRule): string {
     return `Score ≥ ${rule.threshold} · confidence ≥ ${rule.minConfidence}%`;
   }
   if (rule.ruleType === "growth_threshold") {
-    return `Velocity ≥ +${rule.threshold}% · confidence ≥ ${rule.minConfidence}%`;
+    return `Velocity ≥ ${rule.threshold >= 0 ? "+" : ""}${rule.threshold}% · confidence ≥ ${rule.minConfidence}%`;
   }
-  return `Keyword "${rule.keyword}" · recent ≥ ${rule.threshold} · conf ≥ ${rule.minConfidence}%`;
+  return `Keyword "${rule.keyword}" · recent ≥ ${rule.threshold} · confidence ≥ ${rule.minConfidence}%`;
 }
 
 export default function AlertsPage() {
@@ -52,23 +44,29 @@ export default function AlertsPage() {
   const [minConfidence, setMinConfidence] = useState("45");
   const [severity, setSeverity] = useState<AlertSeverity>("warning");
   const [saving, setSaving] = useState(false);
+  const [ackState, setAckState] = useState("all");
+  const [pendingDelete, setPendingDelete] = useState<AlertRule | null>(null);
+  const [failed, setFailed] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+
+  const loadId = useRef(0);
 
   useEffect(() => {
     document.title = "Alerts · TrendRadar";
   }, []);
 
   const loadAlerts = useCallback(async () => {
+    const id = ++loadId.current;
     setError(null);
     try {
       const res = await fetch("/api/alerts", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to load alerts");
-      setData(json as AlertsResponse);
+      if (id === loadId.current) setData(json as AlertsResponse);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load alerts");
+      if (id === loadId.current) setError(err instanceof Error ? err.message : "Failed to load alerts");
     } finally {
-      setLoading(false);
+      if (id === loadId.current) setLoading(false);
     }
   }, []);
 
@@ -85,125 +83,113 @@ export default function AlertsPage() {
     return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
   }, [loadAlerts]);
 
-  const handleCreateRule = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const update = async (
+    path: string,
+    method: "POST" | "PATCH" | "DELETE",
+    body: object | undefined,
+    success: string,
+  ) => {
     setSaving(true);
     setBanner(null);
+    setFailed(false);
     try {
-      const res = await fetch("/api/alerts/rules", {
-        method: "POST",
+      const res = await fetch(`/api/alerts/${path}`, {
+        method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          ruleType,
-          threshold: Number(threshold),
-          keyword,
-          minConfidence: Number(minConfidence),
-          severity,
-          enabled: true,
-        }),
+        body: JSON.stringify(body),
       });
       const json = await res.json();
-      if (!res.ok) {
-        setBanner(json.error || "Could not create alert rule.");
-        return;
+      if (!res.ok) throw new Error(json.error || "Could not save. Try again.");
+      if (method === "POST") {
+        setName("");
+        setKeyword("");
+        setDialogOpen(false);
       }
-      setName("");
-      setKeyword("");
-      setDialogOpen(false);
-      setBanner(
-        `Saved "${json.rule?.name ?? "rule"}" — ${json.newAlerts?.length ?? 0} immediate alert(s) triggered.`,
-      );
-      await loadAlerts();
+      setPendingDelete(null);
+      const count = json.newAlerts?.length;
+      setBanner(count ? `${success} ${count} new ${count === 1 ? "alert" : "alerts"}.` : success);
       notifyDataChanged();
+    } catch (err) {
+      setFailed(true);
+      setBanner(err instanceof Error ? err.message : "Update failed. Try again.");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleToggleRule = async (rule: AlertRule, enabled: boolean) => {
-    await fetch(`/api/alerts/rules/${rule.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled }),
-    });
-    await loadAlerts();
-    notifyDataChanged();
-  };
-
-  const handleDeleteRule = async (id: number) => {
-    await fetch(`/api/alerts/rules/${id}`, { method: "DELETE" });
-    await loadAlerts();
-    notifyDataChanged();
-  };
-
-  const handleAcknowledge = async (alert: AlertEvent) => {
-    await fetch(`/api/alerts/${alert.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ acknowledged: !alert.acknowledged }),
-    });
-    await loadAlerts();
-    notifyDataChanged();
+  const handleCreateRule = (e: React.FormEvent) => {
+    e.preventDefault();
+    void update(
+      "rules",
+      "POST",
+      {
+        name,
+        ruleType,
+        threshold: Number(threshold),
+        keyword: ruleType === "keyword_watch" ? keyword : "",
+        minConfidence: Number(minConfidence),
+        severity,
+        enabled: true,
+      },
+      `Saved “${name}” and checked all topics.`,
+    );
   };
 
   const visibleAlerts = (data?.alerts ?? []).filter(
-    (a) => severityFilter === "all" || a.severity === severityFilter,
+    (a) =>
+      (severityFilter === "all" || a.severity === severityFilter) &&
+      (ackState === "all" || (ackState === "open" ? !a.acknowledged : a.acknowledged)),
   );
+  const feedback =
+    banner &&
+    (failed ? (
+      <ErrorBanner message={banner} />
+    ) : (
+      <p role="status" className="text-sm text-signal [overflow-wrap:anywhere]">
+        {banner}
+      </p>
+    ));
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-medium tracking-[-0.02em] text-ink">
-            Alerts
-          </h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            Persistent SQLite rules evaluated after ingestion, demo replay, and scoring updates
-            {data && (
-              <>
-                {" · "}
-                <span className="font-mono tabular-nums text-ink-secondary">
-                  {data.unacknowledgedCount} open
-                </span>
-              </>
-            )}
-          </p>
+    <div className="space-y-5">
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          if (saving) return;
+          setBanner(null);
+          setDialogOpen(open);
+        }}
+      >
+        <div className="page-head">
+          <div>
+            <h1>Alerts</h1>
+            <p>
+              {data
+                ? `${data.unacknowledgedCount} open · ${data.rules.filter((r) => r.enabled).length} active rules`
+                : "Review the topics that triggered your rules."}
+            </p>
+          </div>
+          <DialogTrigger asChild>
+            <Button variant="primary" size="md" disabled={saving}>
+              <Plus size={16} aria-hidden="true" /> New rule
+            </Button>
+          </DialogTrigger>
         </div>
 
-        <Button variant="primary" size="sm" onClick={() => setDialogOpen(true)}>
-          <Plus className="h-3.5 w-3.5" strokeWidth={1.7} aria-hidden="true" />
-          New rule
-        </Button>
-      </div>
-
-      {banner && (
-        <div
-          role="status"
-          className="rounded-[8px] border border-line bg-surface px-4 py-2.5 text-xs text-ink-secondary"
-        >
-          {banner}
-        </div>
-      )}
-
-      {/* UIArc Dialog for rule creation */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent
           title="Create monitoring rule"
-          description="Rules persist in SQLite and are evaluated against all currently indexed topic clusters."
+          description="We check all topics when you save, then check again after each data or scoring update."
         >
           <form onSubmit={handleCreateRule} className="space-y-4">
             <div>
-              <label
-                htmlFor="rule-name"
-                className="mb-1.5 block text-xs font-medium text-ink-secondary"
-              >
+              <label htmlFor="rule-name" className="mb-1.5 block text-xs font-medium text-ink-secondary">
                 Rule name
               </label>
               <input
                 id="rule-name"
                 required
                 minLength={2}
+                maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Clean energy breakout"
@@ -218,13 +204,7 @@ export default function AlertsPage() {
                 onValueChange={(v) => {
                   const next = v as AlertRuleType;
                   setRuleType(next);
-                  setThreshold(
-                    next === "score_threshold"
-                      ? "65"
-                      : next === "growth_threshold"
-                        ? "150"
-                        : "5",
-                  );
+                  setThreshold(next === "score_threshold" ? "65" : next === "growth_threshold" ? "150" : "5");
                 }}
                 options={[
                   { value: "score_threshold", label: "Trend score ≥" },
@@ -247,14 +227,12 @@ export default function AlertsPage() {
 
             {ruleType === "keyword_watch" && (
               <div>
-                <label
-                  htmlFor="rule-keyword"
-                  className="mb-1.5 block text-xs font-medium text-ink-secondary"
-                >
+                <label htmlFor="rule-keyword" className="mb-1.5 block text-xs font-medium text-ink-secondary">
                   Keyword or phrase
                 </label>
                 <input
                   id="rule-keyword"
+                  maxLength={80}
                   required
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
@@ -278,6 +256,9 @@ export default function AlertsPage() {
                 </label>
                 <input
                   id="rule-threshold"
+                  min={ruleType === "growth_threshold" ? -100 : ruleType === "keyword_watch" ? 1 : 0}
+                  max={ruleType === "score_threshold" ? 100 : 10000}
+                  step={ruleType === "keyword_watch" ? 1 : "any"}
                   type="number"
                   required
                   value={threshold}
@@ -306,12 +287,17 @@ export default function AlertsPage() {
               </div>
             </div>
 
+            {feedback}
             <div className="flex justify-end gap-2 pt-2">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setDialogOpen(false)}
+                disabled={saving}
+                onClick={() => {
+                  setDialogOpen(false);
+                  setBanner(null);
+                }}
               >
                 Cancel
               </Button>
@@ -323,145 +309,259 @@ export default function AlertsPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog
+        open={!!pendingDelete}
+        onOpenChange={(open) => {
+          if (!open && !saving) {
+            setPendingDelete(null);
+            setBanner(null);
+          }
+        }}
+      >
+        <DialogContent
+          title="Delete rule?"
+          description={`“${pendingDelete?.name}” will stop tracking topics. Existing alerts stay in your history.`}
+        >
+          {feedback}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="px-3 text-ink-secondary hover:text-ink"
+              disabled={saving}
+              onClick={() => {
+                setPendingDelete(null);
+                setBanner(null);
+              }}
+            >
+              Cancel
+            </button>
+            <Button
+              variant="danger"
+              loading={saving}
+              onClick={() => {
+                if (pendingDelete)
+                  void update(`rules/${pendingDelete.id}`, "DELETE", undefined, "Rule deleted.");
+              }}
+            >
+              Delete rule
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {error && <ErrorBanner message={error} onRetry={loadAlerts} />}
+      {!dialogOpen && !pendingDelete && feedback}
 
       {loading && !data ? (
         <LoadingRows rows={7} label="Loading alerts" />
       ) : data ? (
-        <div className="grid grid-cols-1 gap-8 border-t border-line pt-6 xl:grid-cols-12">
-          {/* Left rules ledger */}
-          <section className="xl:col-span-5 xl:border-r xl:border-line xl:pr-8">
-            <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h2 className="text-sm font-medium text-ink">
-                Configured rules ({data.rules.length})
-              </h2>
-              <span className="text-xs text-ink-muted">Toggle to pause</span>
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(340px,32%)]">
+          <section className="panel min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4 sm:px-5">
+              <h2 className="panel-title">Alert history</h2>
+              <a href="#rules" className="ml-auto text-xs text-signal hover:underline xl:hidden">
+                Manage rules
+              </a>
+              <div className="flex min-w-0 flex-wrap items-center gap-2 sm:ml-auto">
+                <SegmentedControl
+                  className="max-sm:w-full"
+                  label="Filter alerts by severity"
+                  value={severityFilter}
+                  onValueChange={setSeverityFilter}
+                  options={[
+                    { value: "all", label: "All" },
+                    { value: "critical", label: "Critical" },
+                    { value: "warning", label: "Warning" },
+                    { value: "info", label: "Note" },
+                  ]}
+                />
+                <div className="w-full sm:w-36">
+                  <Select
+                    label="Status"
+                    hideLabel
+                    value={ackState}
+                    onValueChange={setAckState}
+                    options={[
+                      { value: "all", label: "All statuses" },
+                      { value: "open", label: "Open" },
+                      { value: "done", label: "Acknowledged" },
+                    ]}
+                  />
+                </div>
+              </div>
             </div>
-
-            {data.rules.length === 0 ? (
-              <EmptyState
-                title="No alert rules configured"
-                description="Create a score threshold, velocity, or keyword rule to track emerging changes."
-                action={
-                  <Button variant="secondary" size="sm" onClick={() => setDialogOpen(true)}>
-                    Create first rule
-                  </Button>
-                }
-              />
-            ) : (
-              <ul className="divide-y divide-line-subtle">
-                {data.rules.map((rule) => (
-                  <li
-                    key={rule.id}
-                    className="flex items-start justify-between gap-4 py-3.5"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span
-                          className={`text-xs font-medium ${
-                            rule.enabled ? "text-ink" : "text-ink-muted line-through"
-                          }`}
-                        >
-                          {rule.name}
-                        </span>
-                        <SeverityIndicator severity={rule.severity} />
-                      </div>
-                      <p className="font-mono text-[11px] text-ink-muted">
-                        {ruleSummary(rule)}
-                      </p>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2.5">
-                      <Switch
-                        checked={rule.enabled}
-                        onCheckedChange={(checked) =>
-                          void handleToggleRule(rule, checked)
-                        }
-                        aria-label={`Toggle rule ${rule.name}`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteRule(rule.id)}
-                        aria-label={`Delete rule ${rule.name}`}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-raised hover:text-danger"
+            {visibleAlerts.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  title={data.alerts.length ? "No matching alerts" : "No alerts yet"}
+                  description={
+                    data.alerts.length
+                      ? "Try another severity or status."
+                      : "Alerts appear here when a topic matches a rule."
+                  }
+                  action={
+                    data.alerts.length ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setSeverityFilter("all");
+                          setAckState("all");
+                        }}
                       >
-                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                        Clear filters
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </div>
+            ) : (
+              <ul className="divide-y divide-line">
+                {visibleAlerts.map((alert) => {
+                  const Icon = alert.acknowledged
+                    ? Check
+                    : { critical: OctagonAlert, warning: AlertTriangle, info: Info }[alert.severity];
+                  const tone = alert.acknowledged
+                    ? "bg-raised text-ink-muted"
+                    : {
+                        critical: "bg-danger/10 text-danger",
+                        warning: "bg-warning/10 text-warning",
+                        info: "bg-info/10 text-info",
+                      }[alert.severity];
+                  return (
+                    <li
+                      key={alert.id}
+                      className="grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-2 px-4 py-4 transition-colors hover:bg-surface-hover sm:grid-cols-[auto_1fr_auto] sm:px-5"
+                    >
+                      <span className={`mt-0.5 grid size-8 place-items-center rounded-full ${tone}`}>
+                        <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+                      </span>
+                      <div className="space-y-1 [overflow-wrap:anywhere]">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <Link
+                            className="text-sm font-medium text-ink hover:text-signal hover:underline"
+                            href={`/trends/${alert.topicId}`}
+                          >
+                            {alert.topicName}
+                          </Link>
+                          <SeverityIndicator severity={alert.severity} />
+                        </div>
+                        <p className="text-[13px] leading-relaxed text-ink-secondary">
+                          {alert.message.replaceAll("+-", "−")}
+                        </p>
+                        <p className="flex flex-wrap gap-x-2 gap-y-1 pt-1 text-xs text-ink-muted">
+                          <span className="max-sm:w-full">{alert.ruleName}</span>
+                          <span className="hidden sm:inline" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="tabular-nums">
+                            {formatDateTimeUtc(alert.triggeredAt)} · {alert.originSummary}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="col-start-2 self-center sm:col-start-3">
+                        <Button
+                          variant={alert.acknowledged ? "ghost" : "secondary"}
+                          size="sm"
+                          disabled={saving}
+                          aria-label={`${alert.acknowledged ? "Reopen" : "Acknowledge"} ${alert.ruleName} for ${alert.topicName}`}
+                          onClick={() =>
+                            void update(
+                              String(alert.id),
+                              "PATCH",
+                              { acknowledged: !alert.acknowledged },
+                              alert.acknowledged ? "Alert reopened." : "Alert acknowledged.",
+                            )
+                          }
+                        >
+                          {alert.acknowledged ? (
+                            <>
+                              <Undo2 size={14} aria-hidden="true" /> Reopen
+                            </>
+                          ) : (
+                            <>
+                              <Check size={14} aria-hidden="true" /> Acknowledge
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
+            )}
+            {data.alerts.length >= 100 && (
+              <p className="p-4 text-xs text-ink-muted">Filters apply to the latest 100 alerts.</p>
             )}
           </section>
 
-          {/* Right triage history */}
-          <section className="xl:col-span-7">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-baseline gap-2">
-                <h2 className="text-sm font-medium text-ink">
-                  Alert history ({visibleAlerts.length})
-                </h2>
-              </div>
-              <SegmentedControl
-                label="Filter alerts by severity"
-                value={severityFilter}
-                onValueChange={setSeverityFilter}
-                options={[
-                  { value: "all", label: "All" },
-                  { value: "critical", label: "Critical" },
-                  { value: "warning", label: "Warning" },
-                  { value: "info", label: "Note" },
-                ]}
-              />
+          <section id="rules" className="panel scroll-mt-20">
+            <div className="flex items-center justify-between border-b border-line p-4 sm:px-5">
+              <h2 className="panel-title">Monitoring rules</h2>
+              <span className="text-xs text-ink-muted">Toggle to pause</span>
             </div>
-
-            {visibleAlerts.length === 0 ? (
-              <EmptyState
-                title="No alerts match this severity"
-                description="Switch to All or advance demo replay from the top bar to generate new events."
-              />
-            ) : (
-              <ul className="divide-y divide-line-subtle">
-                {visibleAlerts.map((alert) => (
-                  <li
-                    key={alert.id}
-                    className={`flex flex-wrap items-start justify-between gap-4 py-3.5 transition-opacity ${
-                      alert.acknowledged ? "opacity-55" : ""
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                        <SeverityIndicator severity={alert.severity} />
-                        <span className="font-medium text-ink">
-                          {alert.ruleName}
-                        </span>
-                        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
-                          {formatDateTimeUtc(alert.triggeredAt)}
-                        </span>
-                      </div>
-                      <p className="text-xs leading-relaxed text-ink-secondary">
-                        {alert.message}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-ink-muted">
-                        <Link
-                          href={`/trends/${alert.topicId}`}
-                          className="font-medium text-signal hover:underline"
-                        >
-                          Inspect {alert.topicName}
-                        </Link>
-                        <span>·</span>
-                        <span>{alert.originSummary}</span>
-                      </div>
-                    </div>
-
+            {data.rules.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  title="No monitoring rules"
+                  description="Add a rule to watch a keyword, score or growth threshold."
+                  action={
                     <Button
-                      variant={alert.acknowledged ? "ghost" : "secondary"}
+                      variant="secondary"
                       size="sm"
-                      onClick={() => void handleAcknowledge(alert)}
+                      onClick={() => {
+                        setBanner(null);
+                        setDialogOpen(true);
+                      }}
                     >
-                      <Check className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-                      {alert.acknowledged ? "Acknowledged" : "Acknowledge"}
+                      Create first rule
                     </Button>
+                  }
+                />
+              </div>
+            ) : (
+              <ul className="divide-y divide-line">
+                {data.rules.map((rule) => (
+                  <li key={rule.id} className="p-4 sm:px-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <span
+                        className={`text-sm font-medium [overflow-wrap:anywhere] ${rule.enabled ? "text-ink" : "text-ink-muted line-through"}`}
+                      >
+                        {rule.name}
+                      </span>
+                      <Switch
+                        checked={rule.enabled}
+                        disabled={saving}
+                        aria-label={`Toggle rule ${rule.name}`}
+                        onCheckedChange={(enabled) =>
+                          void update(
+                            `rules/${rule.id}`,
+                            "PATCH",
+                            { enabled },
+                            enabled ? "Rule enabled." : "Rule paused.",
+                          )
+                        }
+                      />
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary tabular-nums [overflow-wrap:anywhere]">
+                      {ruleSummary(rule)}
+                    </p>
+                    <div className="mt-1.5 flex items-center justify-between">
+                      <SeverityIndicator severity={rule.severity} />
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => {
+                          setBanner(null);
+                          setPendingDelete(rule);
+                        }}
+                        aria-label={`Delete rule ${rule.name}`}
+                        title="Delete rule"
+                        className="grid size-8 place-items-center rounded-md text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                      >
+                        <Trash2 size={15} strokeWidth={1.7} aria-hidden="true" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

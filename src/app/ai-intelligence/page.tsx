@@ -1,9 +1,10 @@
 "use client";
 
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, BookOpenText, Settings2 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DATA_CHANGED_EVENT } from "@/components/AppShell";
+import { Select } from "@/components/arc/select/select";
 import {
   LifecycleIndicator,
   MetricDelta,
@@ -13,310 +14,256 @@ import {
 } from "@/components/Indicators";
 import { InsightPanel } from "@/components/InsightPanel";
 import { ErrorBanner, LoadingRows } from "@/components/States";
+import { TopicIcon } from "@/components/TopicIcon";
 import { formatScore } from "@/lib/format";
-import type {
-  AIInsightRecord,
-  AIProviderMode,
-  LifecycleStage,
-  OriginCounts,
-  QualityFlags,
-  ResolvedAIProvider,
-} from "@/lib/types";
+import type { AIInsightRecord, LifecycleStage, TopicSummary } from "@/lib/types";
+import styles from "./briefs.module.css";
 
-interface TopicOption {
-  id: string;
-  name: string;
-  category: string;
-  lifecycle: LifecycleStage;
-  trendScore: number;
-  confidence: number;
-  growthVelocity: number;
-  recentMentions: number;
-  mentionCount: number;
-  origins: OriginCounts;
-  flags: QualityFlags;
-}
+type TopicOption = Pick<
+  TopicSummary,
+  | "id"
+  | "name"
+  | "category"
+  | "lifecycle"
+  | "trendScore"
+  | "confidence"
+  | "growthVelocity"
+  | "recentMentions"
+  | "mentionCount"
+  | "origins"
+> & { flags: TopicSummary["breakdown"]["flags"] };
 
 interface AIResponse {
-  aiStatus: {
-    preferred: AIProviderMode;
-    activeProvider: ResolvedAIProvider;
-    activeModel: string;
-    geminiConfigured: boolean;
-    openaiConfigured: boolean;
-  };
   executive: AIInsightRecord;
   topicInsight: AIInsightRecord | null;
   topics: TopicOption[];
 }
 
-export default function AIIntelligencePage() {
-  // "executive" selects the portfolio brief; otherwise holds a topicId
-  const [selection, setSelection] = useState<string>("executive");
-  const [data, setData] = useState<AIResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [regenScope, setRegenScope] = useState<"executive" | "topic" | null>(null);
-
-  useEffect(() => {
-    document.title = "AI intelligence · TrendRadar";
-  }, []);
-
-  const loadInsights = useCallback(async () => {
-    setError(null);
-    try {
-      const params = new URLSearchParams({ scope: "topic" });
-      if (selection !== "executive") params.set("topicId", selection);
-      const res = await fetch(`/api/ai/insights?${params.toString()}`, {
-        cache: "no-store",
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to load AI insights");
-      setData(json as AIResponse);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load AI insights");
-    } finally {
-      setLoading(false);
-    }
-  }, [selection]);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadInsights();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadInsights]);
-
-  useEffect(() => {
-    const handler = () => void loadInsights();
-    window.addEventListener(DATA_CHANGED_EVENT, handler);
-    return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
-  }, [loadInsights]);
-
-  const handleRegenerate = async (scope: "executive" | "topic") => {
-    setRegenScope(scope);
-    try {
-      const res = await fetch("/api/ai/insights", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          scope,
-          topicId: scope === "topic" ? selection : undefined,
-          forceRefresh: true,
-        }),
-      });
-      if (res.ok) await loadInsights();
-    } finally {
-      setRegenScope(null);
-    }
-  };
-
-  const isExecutive = selection === "executive";
-  const selectedTopic = !isExecutive
-    ? data?.topics.find((t) => t.id === selection) ?? null
-    : null;
+function StageBreakdown({ topics }: { topics: TopicOption[] }) {
+  const stages = (["Accelerating", "Emerging", "Established", "Declining"] as LifecycleStage[]).map(
+    (stage) => ({ stage, count: topics.filter((topic) => topic.lifecycle === stage).length }),
+  );
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-5">
-        <div>
-          <h1 className="text-xl font-medium tracking-[-0.02em] text-ink">
-            AI intelligence
-          </h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            Evidence-backed research memos synthesized directly from computed scores and stored source records
-          </p>
-        </div>
-        {data && data.aiStatus.activeProvider === "rule-based" && (
-          <Link
-            href="/settings"
-            className="text-xs font-medium text-ink-secondary transition-colors hover:text-ink hover:underline"
-          >
-            Configure LLM key
-          </Link>
-        )}
+    <figure className={styles.stages} aria-label="All topics by lifecycle stage">
+      <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-sm" aria-hidden="true">
+        {stages
+          .filter(({ count }) => count)
+          .map(({ stage, count }) => (
+            <div key={stage} style={{ flex: count, backgroundColor: STAGE_COLORS[stage] }} />
+          ))}
       </div>
+      <figcaption className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        {stages.map(({ stage, count }) => (
+          <span className="inline-flex items-center gap-1.5 text-xs" key={stage}>
+            <LifecycleIndicator stage={stage} />
+            <strong className="font-semibold tabular-nums">{count}</strong>
+          </span>
+        ))}
+      </figcaption>
+    </figure>
+  );
+}
 
-      {error && <ErrorBanner message={error} onRetry={loadInsights} />}
+function TopicStats({ topic }: { topic: TopicOption }) {
+  return (
+    <div className="space-y-3 text-xs text-ink-secondary">
+      <div className="flex flex-wrap items-center gap-3">
+        <LifecycleIndicator stage={topic.lifecycle} />
+        <span>{topic.category}</span>
+        <OriginSummaryText origins={topic.origins} />
+        <Link
+          className="inline-flex items-center gap-1 text-signal hover:underline"
+          href={`/trends/${topic.id}`}
+        >
+          Open full dossier <ArrowUpRight size={14} aria-hidden />
+        </Link>
+      </div>
+      <dl className={styles.stats}>
+        <div>
+          <dt>Trend score</dt>
+          <dd>{formatScore(topic.trendScore)} / 100</dd>
+        </div>
+        <div>
+          <dt>Velocity</dt>
+          <dd>
+            <MetricDelta value={topic.growthVelocity} />
+          </dd>
+        </div>
+        <div>
+          <dt>Confidence</dt>
+          <dd>{topic.confidence.toFixed(1)}%</dd>
+        </div>
+        <div>
+          <dt>Recent / total posts</dt>
+          <dd>
+            {topic.recentMentions} / {topic.mentionCount}
+          </dd>
+        </div>
+      </dl>
+      <QualityNotes flags={topic.flags} />
+    </div>
+  );
+}
 
-      {loading && !data ? (
-        <LoadingRows rows={7} label="Loading research briefs" />
-      ) : data ? (
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          {/* Left memo index */}
-          <aside className="lg:col-span-4 lg:border-r lg:border-line lg:pr-6 xl:col-span-3">
-            <nav aria-label="Research briefs index" className="space-y-4">
-              <div>
-                <p className="mb-1.5 px-2 text-xs font-medium text-ink-muted">
-                  Portfolio
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setSelection("executive")}
-                  aria-current={isExecutive ? "true" : undefined}
-                  className={`relative w-full rounded-[6px] px-3 py-2.5 text-left transition-colors ${
-                    isExecutive
-                      ? "bg-raised text-ink"
-                      : "text-ink-secondary hover:bg-surface hover:text-ink"
-                  }`}
-                >
-                  {isExecutive && (
-                    <span
-                      className="absolute bottom-2 left-0 top-2 w-[2px] rounded-r bg-signal"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <p className="text-xs font-medium">Executive briefing</p>
-                  <p className="mt-0.5 text-[11px] text-ink-muted">
-                    Cross-topic overview across {data.topics.length} clusters
-                  </p>
-                </button>
+export default function AIIntelligencePage() {
+  const [selection, setSelection] = useState("");
+  const [data, setData] = useState<AIResponse | null>(null);
+  const [pending, setPending] = useState<"load" | "regenerate" | null>("load");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const active = useRef<AbortController | null>(null);
+
+  // A slow model response must never replace the brief selected more recently.
+  const load = useCallback(async (topicId: string, regenerate = false) => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setError(null);
+    setNotice("");
+    setSelection(topicId);
+    setPending(regenerate ? "regenerate" : "load");
+
+    try {
+      const scope = topicId ? "topic" : "executive";
+      const params = new URLSearchParams({ scope, topicId });
+      const response = regenerate
+        ? await fetch("/api/ai/insights", {
+            method: "POST",
+            signal: controller.signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ scope, topicId, forceRefresh: true }),
+          })
+        : await fetch(`/api/ai/insights?${params}`, { cache: "no-store", signal: controller.signal });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok) throw new Error(result.error || "Could not prepare this brief.");
+
+      if (regenerate) {
+        const field = topicId ? "topicInsight" : "executive";
+        setData((previous) => previous && { ...previous, [field]: result.insight });
+        setNotice("Brief regenerated");
+      } else {
+        setData(result);
+        if (topicId && !result.topicInsight) {
+          setSelection("");
+          setNotice("This topic is no longer indexed. Showing the executive brief.");
+        }
+      }
+    } catch (err) {
+      if (!controller.signal.aborted)
+        setError(err instanceof Error ? err.message : "Could not load the brief.");
+    } finally {
+      if (!controller.signal.aborted) setPending(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    document.title = "AI Intelligence · TrendRadar";
+    const timer = window.setTimeout(() => void load(""), 0);
+    return () => {
+      window.clearTimeout(timer);
+      active.current?.abort();
+    };
+  }, [load]);
+
+  useEffect(() => {
+    const handler = () => void load(selection);
+    window.addEventListener(DATA_CHANGED_EVENT, handler);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
+  }, [selection, load]);
+
+  const topic = data?.topics.find((item) => item.id === selection);
+  const insight = selection ? data?.topicInsight : data?.executive;
+
+  return (
+    <div className="space-y-5">
+      <header className="page-head">
+        <div>
+          <h1>AI intelligence</h1>
+          <p>Read the executive brief or follow a single trend back to its sources.</p>
+        </div>
+        <Link href="/settings" className={styles.settings}>
+          <Settings2 size={15} aria-hidden /> Provider settings
+        </Link>
+      </header>
+
+      {error && <ErrorBanner message={error} onRetry={() => void load(selection)} />}
+      {!data && pending && <LoadingRows rows={7} label="Loading research briefs" />}
+      {data && (
+        <div className={styles.desk}>
+          <nav className={styles.index} aria-label="Research briefs index">
+            <div className={styles.compact}>
+              <Select
+                label="Research brief"
+                hideLabel
+                value={selection || "@executive"}
+                onValueChange={(value) => void load(value === "@executive" ? "" : value)}
+                options={[
+                  { value: "@executive", label: "Executive brief" },
+                  ...data.topics.map(({ name, id }) => ({ value: id, label: name })),
+                ]}
+              />
+            </div>
+            <div className={styles.library}>
+              <button
+                type="button"
+                className={styles.entry}
+                onClick={() => void load("")}
+                aria-current={!selection ? "true" : undefined}
+              >
+                <BookOpenText size={17} aria-hidden />
+                Executive brief
+              </button>
+              <div className="mt-5 flex justify-between border-b border-line pb-3 text-xs text-ink-muted">
+                <span>Topic briefs ({data.topics.length})</span>
+                <span>Score</span>
               </div>
-
-              <div className="border-t border-line-subtle pt-4">
-                <p className="mb-1.5 px-2 text-xs font-medium text-ink-muted">
-                  Topic memos ({data.topics.length})
-                </p>
-                <ul className="space-y-0.5">
-                  {data.topics.map((topic) => {
-                    const active = selection === topic.id;
-                    return (
-                      <li key={topic.id}>
-                        <button
-                          type="button"
-                          onClick={() => setSelection(topic.id)}
-                          aria-current={active ? "true" : undefined}
-                          className={`relative w-full rounded-[6px] px-3 py-2.5 text-left transition-colors ${
-                            active
-                              ? "bg-raised text-ink"
-                              : "text-ink-secondary hover:bg-surface hover:text-ink"
-                          }`}
-                        >
-                          {active && (
-                            <span
-                              className="absolute bottom-2 left-0 top-2 w-[2px] rounded-r bg-signal"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <div className="flex items-baseline justify-between gap-2">
-                            <span className="truncate text-xs font-medium">
-                              {topic.name}
-                            </span>
-                            <span className="shrink-0 font-mono text-xs tabular-nums text-ink">
-                              {formatScore(topic.trendScore)}
-                            </span>
-                          </div>
-                          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
-                            <span className="inline-flex items-center gap-1.5">
-                              <span
-                                className="h-1.5 w-1.5 rounded-full"
-                                style={{ backgroundColor: STAGE_COLORS[topic.lifecycle] }}
-                                aria-hidden="true"
-                              />
-                              {topic.lifecycle}
-                            </span>
-                            <span className="font-mono tabular-nums">
-                              {Math.round(topic.confidence)}% conf
-                            </span>
-                          </div>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </nav>
-          </aside>
-
-          {/* Right reading pane */}
-          <article className="min-w-0 lg:col-span-8 xl:col-span-9">
-            {isExecutive ? (
-              <div className="space-y-6">
-                {data.aiStatus.activeProvider === "rule-based" && (
-                  <p className="max-w-[76ch] text-xs leading-relaxed text-ink-muted">
-                    No external LLM key is active (
-                    <span className="font-mono">GEMINI_API_KEY</span>:{" "}
-                    {data.aiStatus.geminiConfigured ? "set" : "not set"},{" "}
-                    <span className="font-mono">OPENAI_API_KEY</span>:{" "}
-                    {data.aiStatus.openaiConfigured ? "set" : "not set"}). Briefs are
-                    generated deterministically from real database scores and citations
-                    without calling a remote model.
-                  </p>
-                )}
-
-                <InsightPanel
-                  insight={data.executive}
-                  title="Portfolio executive briefing"
-                  regenerating={regenScope === "executive"}
-                  onRegenerate={() => void handleRegenerate("executive")}
-                />
-              </div>
-            ) : selectedTopic && data.topicInsight ? (
-              <div className="space-y-6">
-                <div className="space-y-3 border-b border-line pb-5">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2.5 text-xs text-ink-muted">
-                        <LifecycleIndicator stage={selectedTopic.lifecycle} bordered />
-                        <span>{selectedTopic.category}</span>
-                        <span>·</span>
-                        <OriginSummaryText origins={selectedTopic.origins} />
-                      </div>
-                      <h2 className="text-xl font-medium tracking-[-0.02em] text-ink">
-                        {selectedTopic.name}
-                      </h2>
-                      <QualityNotes flags={selectedTopic.flags} />
-                    </div>
-                    <Link
-                      href={`/trends/${selectedTopic.id}`}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-signal hover:underline"
+              <ul>
+                {data.topics.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => void load(item.id)}
+                      aria-current={selection === item.id ? "true" : undefined}
+                      className={styles.entry}
                     >
-                      Open full dossier
-                      <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
-                    </Link>
-                  </div>
+                      <TopicIcon category={item.category} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block">{item.name}</span>
+                        <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs font-normal text-ink-muted">
+                          <span style={{ color: STAGE_COLORS[item.lifecycle] }}>{item.lifecycle}</span>
+                          <span>{Math.round(item.confidence)}% confidence</span>
+                        </span>
+                      </span>
+                      <span className="self-start tabular-nums">{formatScore(item.trendScore)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </nav>
 
-                  <dl className="flex flex-wrap gap-x-8 gap-y-2 pt-2 text-xs">
-                    <div>
-                      <dt className="text-ink-muted">Trend score</dt>
-                      <dd className="font-mono text-sm font-medium tabular-nums text-ink">
-                        {formatScore(selectedTopic.trendScore)} / 100
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-muted">Velocity</dt>
-                      <dd className="text-sm font-medium">
-                        <MetricDelta value={selectedTopic.growthVelocity} unit="pct" />
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-muted">Confidence</dt>
-                      <dd className="font-mono text-sm font-medium tabular-nums text-ink">
-                        {selectedTopic.confidence.toFixed(1)}%
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-ink-muted">Volume</dt>
-                      <dd className="font-mono text-sm font-medium tabular-nums text-ink-secondary">
-                        {selectedTopic.recentMentions} recent / {selectedTopic.mentionCount} total
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <InsightPanel
-                  insight={data.topicInsight}
-                  title="Topic research memo"
-                  regenerating={regenScope === "topic"}
-                  onRegenerate={() => void handleRegenerate("topic")}
-                />
-              </div>
+          <article className={`panel ${styles.paper}`} aria-busy={Boolean(pending)}>
+            {pending === "load" ? (
+              <LoadingRows rows={8} label="Preparing brief" />
+            ) : insight && (!selection || (topic && insight.topicId === selection)) ? (
+              <InsightPanel
+                key={selection}
+                insight={insight}
+                title={topic?.name ?? "Executive brief"}
+                regenerating={pending === "regenerate"}
+                onRegenerate={() => void load(selection, true)}
+                notice={notice}
+                overview={topic ? <TopicStats topic={topic} /> : <StageBreakdown topics={data.topics} />}
+                topics={data.topics}
+              />
             ) : (
-              <LoadingRows rows={5} label="Loading topic brief" />
+              <p className="text-sm text-ink-secondary">Select a brief to see its analysis and sources.</p>
             )}
           </article>
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

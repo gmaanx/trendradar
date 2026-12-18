@@ -1,538 +1,553 @@
 "use client";
 
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ArrowUpRight,
-  Search,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChartNoAxesCombined, ChevronDown, Search, X } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/arc/button/button";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Select } from "@/components/arc/select/select";
-import { DATA_CHANGED_EVENT } from "@/components/AppShell";
+import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import {
   LifecycleIndicator,
   MetricDelta,
   OriginCompactTag,
+  OriginSummaryText,
   PlatformCoverage,
   QualityNotes,
   ScoreMeter,
+  STAGE_COLORS,
 } from "@/components/Indicators";
 import { Sparkline } from "@/components/Sparkline";
 import { EmptyState, ErrorBanner, LoadingRows } from "@/components/States";
-import { formatCompact, formatScore, platformLabel } from "@/lib/format";
+import { TopicIcon } from "@/components/TopicIcon";
+import { formatCompact, formatScore, platformLabel, rangeToDays } from "@/lib/format";
 import type { TopicSummary } from "@/lib/types";
+import { Comparison } from "./Comparison";
+import { useResearch } from "./useResearch";
+import styles from "./rankings.module.css";
 
-type SortKey =
-  | "score"
-  | "growth"
-  | "acceleration"
-  | "engagement"
-  | "confidence"
-  | "novelty"
-  | "mentions";
+const columns = {
+  trendScore: "Score",
+  growthVelocity: "Velocity",
+  confidence: "Confidence",
+  mentionCount: "Volume",
+  growthAcceleration: "Acceleration",
+  engagementVelocity: "Engagement",
+  topicNovelty: "Novelty",
+} as const;
+type SortKey = keyof typeof columns;
+const stages = ["all", "Accelerating", "Emerging", "Established", "Declining"] as const;
+const ranges = ["7d", "14d", "30d", "all"];
+const maxSelected = 4;
 
-function SortHeader({
-  label,
-  column,
-  activeSort,
-  dir,
-  onSort,
-  align = "right",
-}: {
-  label: string;
-  column: SortKey;
-  activeSort: SortKey;
-  dir: "asc" | "desc";
-  onSort: (col: SortKey) => void;
-  align?: "left" | "right";
-}) {
-  const isActive = activeSort === column;
-  const Icon = !isActive ? ArrowUpDown : dir === "desc" ? ArrowDown : ArrowUp;
+function TopicFacts({ topic }: { topic: TopicSummary }) {
   return (
-    <th
-      scope="col"
-      aria-sort={isActive ? (dir === "desc" ? "descending" : "ascending") : "none"}
-      className={`py-2.5 pr-4 font-medium ${align === "right" ? "text-right" : "text-left"}`}
-    >
-      <button
-        type="button"
-        onClick={() => onSort(column)}
-        className={`inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium transition-colors ${
-          isActive ? "text-ink" : "text-ink-muted hover:text-ink-secondary"
-        }`}
-      >
-        <span>{label}</span>
-        <Icon className="h-3 w-3 shrink-0 opacity-75" strokeWidth={1.6} aria-hidden="true" />
-      </button>
-    </th>
+    <dl className={styles.facts}>
+      <div>
+        <dt>Acceleration</dt>
+        <dd>
+          <MetricDelta value={topic.growthAcceleration} unit="pts" showIcon={false} />
+        </dd>
+      </div>
+      <div>
+        <dt>Engagement shift</dt>
+        <dd>
+          <MetricDelta value={topic.engagementVelocity} showIcon={false} />
+        </dd>
+      </div>
+      <div>
+        <dt>Novelty</dt>
+        <dd>{formatScore(topic.topicNovelty)} / 100</dd>
+      </div>
+      <div>
+        <dt>Recent / total</dt>
+        <dd>
+          {topic.recentMentions} / {topic.mentionCount}
+        </dd>
+      </div>
+      <div>
+        <dt>Sources</dt>
+        <dd>
+          <PlatformCoverage platforms={topic.platforms} />
+        </dd>
+      </div>
+      <div>
+        <dt>Data origin</dt>
+        <dd>
+          <OriginSummaryText origins={topic.origins} />
+        </dd>
+      </div>
+      <div className="col-span-full">
+        <dt>Top keywords</dt>
+        <dd>
+          {topic.keywords
+            .slice(0, 5)
+            .map((k) => k.term)
+            .join(", ") || "None extracted"}
+        </dd>
+      </div>
+    </dl>
   );
 }
 
 export default function TrendDiscoveryPage() {
-  const [q, setQ] = useState("");
-  const [lifecycle, setLifecycle] = useState("all");
+  return (
+    <Suspense fallback={<LoadingRows rows={8} label="Loading trend rankings" />}>
+      <Rankings />
+    </Suspense>
+  );
+}
+
+function Rankings() {
+  const params = useSearchParams();
+  return (
+    <ResearchWorkspace
+      key={params.toString()}
+      initialQuery={params.get("q") || ""}
+      stage={params.get("lifecycle")}
+    />
+  );
+}
+
+function ResearchWorkspace({ initialQuery, stage }: { initialQuery: string; stage: string | null }) {
+  const { data, error, reload } = useResearch<{ items: TopicSummary[] }>("/api/trends?range=all");
+  const [q, setQ] = useState(initialQuery);
+  const [lifecycle, setLifecycle] = useState(
+    stages.find((s) => s.toLowerCase() === stage?.toLowerCase()) ?? "all",
+  );
   const [platform, setPlatform] = useState("all");
   const [origin, setOrigin] = useState("all");
-  const [sort, setSort] = useState<SortKey>("score");
+  const [sort, setSort] = useState<SortKey>("trendScore");
   const [dir, setDir] = useState<"desc" | "asc">("desc");
   const [range, setRange] = useState("30d");
-  const [view, setView] = useState<"table" | "grid">("table");
-
-  const [items, setItems] = useState<TopicSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState("table");
+  const [selection, setSelection] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
 
   useEffect(() => {
     document.title = "Trend discovery · TrendRadar";
   }, []);
 
-  const loadTrends = useCallback(async () => {
-    setError(null);
-    try {
-      const params = new URLSearchParams({
-        q,
-        lifecycle,
-        platform,
-        origin,
-        sort,
-        dir,
-        range,
-      });
-      const res = await fetch(`/api/trends?${params.toString()}`, {
-        cache: "no-store",
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to load trends");
-      setItems(json.items as TopicSummary[]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load trends");
-    } finally {
-      setLoading(false);
-    }
-  }, [q, lifecycle, platform, origin, sort, dir, range]);
+  // Use one snapshot for filters, stage counts, sparklines and hidden selections.
+  const all = data?.items ?? [];
+  const days = rangeToDays(range);
+  const byId = new Map(all.map((t) => [t.id, t]));
+  const selected = selection.map((id) => byId.get(id)).filter((t): t is TopicSummary => !!t);
+  const showComparison = comparing && selected.length >= 2;
+  const changeMetric =
+    sort === "growthAcceleration" || sort === "topicNovelty" || sort === "engagementVelocity"
+      ? sort
+      : "growthVelocity";
+  const platforms = Array.from(
+    new Set([
+      "youtube",
+      "reddit",
+      "community",
+      "csv",
+      ...all.flatMap((t) => t.platforms.map((p) => p.platform)),
+    ]),
+  ).filter((p) => p !== "all");
+  const search = q.trim().toLowerCase();
+  const matching = all.filter(
+    (topic) =>
+      (!search ||
+        [topic.name, topic.category, topic.lifecycle, ...topic.keywords.map((k) => k.term)]
+          .join(" ")
+          .toLowerCase()
+          .includes(search)) &&
+      (platform === "all" || topic.platforms.some((p) => p.platform === platform)) &&
+      (origin === "all" || topic.origins[origin as keyof typeof topic.origins] > 0),
+  );
+  const hasFilters = !!search || platform !== "all" || origin !== "all" || lifecycle !== "all";
+  const items = matching
+    .filter((t) => lifecycle === "all" || t.lifecycle === lifecycle)
+    .sort(
+      (a, b) =>
+        (a[sort] - b[sort]) * (dir === "asc" ? 1 : -1) ||
+        b.confidence - a.confidence ||
+        a.id.localeCompare(b.id),
+    );
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadTrends();
-    }, 120);
-    return () => window.clearTimeout(timer);
-  }, [loadTrends]);
-
-  useEffect(() => {
-    const handler = () => void loadTrends();
-    window.addEventListener(DATA_CHANGED_EVENT, handler);
-    return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
-  }, [loadTrends]);
-
-  const handleSort = (column: SortKey) => {
-    if (sort === column) {
-      setDir((d) => (d === "desc" ? "asc" : "desc"));
-    } else {
-      setSort(column);
-      setDir("desc");
-    }
-  };
-
-  const hasFilters =
-    q.trim() !== "" || lifecycle !== "all" || platform !== "all" || origin !== "all";
-
-  const resetFilters = () => {
+  function sortBy(column: SortKey) {
+    setDir(column === sort && dir === "desc" ? "asc" : "desc");
+    setSort(column);
+  }
+  function resetFilters() {
     setQ("");
     setLifecycle("all");
     setPlatform("all");
     setOrigin("all");
-    setSort("score");
+    setSort("trendScore");
     setDir("desc");
     setRange("30d");
-  };
+  }
+  function toggle(id: string) {
+    const ids = selected.map((t) => t.id);
+    const next = ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id];
+    if (next.length < 2) setComparing(false);
+    setSelection(next);
+  }
+
+  function checkbox(topic: TopicSummary) {
+    const checked = selection.includes(topic.id);
+    return (
+      <label className={styles.check}>
+        <input
+          type="checkbox"
+          aria-label={`Select ${topic.name} for comparison`}
+          checked={checked}
+          onChange={() => toggle(topic.id)}
+          disabled={!checked && selected.length >= maxSelected}
+        />
+      </label>
+    );
+  }
+
+  function sortHeader(column: SortKey, align = "right") {
+    const active = sort === column;
+    const Icon = active ? (dir === "desc" ? ArrowDown : ArrowUp) : ArrowUpDown;
+    return (
+      <th
+        scope="col"
+        aria-sort={active ? (dir === "desc" ? "descending" : "ascending") : "none"}
+        className={align === "right" ? "text-right" : "text-left"}
+      >
+        <button
+          onClick={() => sortBy(column)}
+          className={`inline-flex items-center gap-1 hover:text-ink ${active ? "text-signal" : ""}`}
+        >
+          {columns[column]} <Icon size={13} aria-hidden="true" />
+        </button>
+      </th>
+    );
+  }
+
+  function trajectory(topic: TopicSummary, width: number) {
+    const values = topic.timeseries.slice(-days).map((p) => p.mentions);
+    const sum = values.reduce((a, b) => a + b, 0);
+    const summary = `${sum} mentions over ${days} days, daily peak ${Math.max(0, ...values)}`;
+    return (
+      <Tooltip content={summary}>
+        <span tabIndex={0} className="inline-flex cursor-help">
+          <Sparkline stage={topic.lifecycle} values={values} width={width} height={30} label={summary} />
+        </span>
+      </Tooltip>
+    );
+  }
+
+  function topicName(topic: TopicSummary) {
+    return (
+      <div className="flex min-w-0 items-center gap-3 text-left">
+        <TopicIcon category={topic.category} />
+        <div className="min-w-0">
+          <Link
+            href={`/trends/${topic.id}`}
+            className="block text-[13px] font-medium text-ink transition-colors hover:text-signal"
+          >
+            {topic.name}
+          </Link>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+            {topic.category}
+            <QualityNotes flags={topic.breakdown.flags} />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className={`space-y-5 tabular-nums ${styles.workspace}`}>
+      <header className="page-head">
         <div>
-          <h1 className="text-xl font-medium tracking-[-0.02em] text-ink">
-            Trend discovery
-          </h1>
-          <p className="mt-1 text-xs text-ink-muted">
-            Compare clustered topics across momentum, engagement shift, novelty, and statistical confidence
-          </p>
+          <h1>Trend discovery</h1>
+          <p>Search by topic or keyword and compare up to four trends.</p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           <SegmentedControl
             label="Sparkline range"
             value={range}
             onValueChange={setRange}
-            options={[
-              { value: "7d", label: "7d" },
-              { value: "14d", label: "14d" },
-              { value: "30d", label: "30d" },
-              { value: "all", label: "All" },
-            ]}
+            options={ranges.map((value) => ({ value, label: value === "all" ? "39d" : value }))}
           />
           <SegmentedControl
             label="Display mode"
             value={view}
-            onValueChange={(v) => setView(v as "table" | "grid")}
+            onValueChange={setView}
             options={[
               { value: "table", label: "Table" },
               { value: "grid", label: "Cards" },
             ]}
           />
         </div>
+      </header>
+
+      <div className={styles.filters}>
+        <label className={styles.search}>
+          <span className="sr-only">Search topics</span>
+          <Search aria-hidden="true" size={16} />
+          <input
+            id="trend-search"
+            type="search"
+            value={q}
+            onChange={(event) => setQ(event.target.value)}
+            placeholder="Search topics or keywords"
+            className="tr-input"
+          />
+        </label>
+        <Select
+          label="Platform"
+          hideLabel
+          value={platform}
+          onValueChange={setPlatform}
+          options={[
+            { value: "all", label: "All platforms" },
+            ...platforms.map((value) => ({ value, label: platformLabel(value) })),
+          ]}
+        />
+        <Select
+          label="Origin"
+          hideLabel
+          value={origin}
+          onValueChange={setOrigin}
+          options={[
+            { value: "all", label: "All origins" },
+            { value: "live", label: "Live API" },
+            { value: "imported", label: "Imported" },
+            { value: "simulated", label: "Simulated" },
+          ]}
+        />
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
+          <Select
+            label="Sort by"
+            hideLabel
+            value={sort}
+            onValueChange={(value) => sortBy(value as SortKey)}
+            options={Object.entries(columns).map(([value, label]) => ({
+              value,
+              label: value === "trendScore" ? "Trend score" : label,
+            }))}
+          />
+          <Button
+            variant="secondary"
+            aria-label={`Sort ${dir === "desc" ? "ascending" : "descending"}`}
+            onClick={() => sortBy(sort)}
+          >
+            {dir === "desc" ? <ArrowDown size={15} /> : <ArrowUp size={15} />}
+          </Button>
+        </div>
+        <Button
+          variant={selected.length > 1 ? "primary" : "secondary"}
+          disabled={selected.length < 2}
+          aria-expanded={showComparison}
+          onClick={() => setComparing(!showComparison)}
+        >
+          <ChartNoAxesCombined size={16} /> {showComparison ? "Hide" : "Compare"}
+          {selected.length ? ` (${selected.length})` : ""}
+        </Button>
       </div>
 
-      {/* Inline filter strip */}
-      <div className="space-y-3 border-y border-line py-3.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[200px] flex-1 max-w-sm">
-            <label htmlFor="trend-search" className="sr-only">
-              Search topics
-            </label>
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-              strokeWidth={1.6}
-              aria-hidden="true"
-            />
-            <input
-              id="trend-search"
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search topics or keywords"
-              className="tr-input pl-8"
-            />
-          </div>
-
-          <div className="w-[144px]">
-            <Select
-              label="Platform"
-              hideLabel
-              value={platform}
-              onValueChange={setPlatform}
-              options={[
-                { value: "all", label: "All platforms" },
-                { value: "youtube", label: "YouTube" },
-                { value: "reddit", label: "Reddit" },
-                { value: "community", label: "Community" },
-                { value: "csv", label: "CSV" },
-              ]}
-            />
-          </div>
-
-          <div className="w-[140px]">
-            <Select
-              label="Origin"
-              hideLabel
-              value={origin}
-              onValueChange={setOrigin}
-              options={[
-                { value: "all", label: "All origins" },
-                { value: "live", label: "Live API" },
-                { value: "imported", label: "Imported" },
-                { value: "simulated", label: "Simulated" },
-              ]}
-            />
-          </div>
-
-          <div className="w-[168px]">
-            <Select
-              label="Sort by"
-              hideLabel
-              value={sort}
-              onValueChange={(v) => setSort(v as SortKey)}
-              options={[
-                { value: "score", label: "Sort: Trend score" },
-                { value: "growth", label: "Sort: Velocity" },
-                { value: "acceleration", label: "Sort: Acceleration" },
-                { value: "engagement", label: "Sort: Engagement" },
-                { value: "confidence", label: "Sort: Confidence" },
-                { value: "novelty", label: "Sort: Novelty" },
-                { value: "mentions", label: "Sort: Total mentions" },
-              ]}
-            />
-          </div>
-
+      {(selected.length > 0 || hasFilters) && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary" aria-live="polite">
           {hasFilters && (
-            <Button variant="ghost" size="sm" onClick={resetFilters}>
-              Clear filters
+            <Button size="sm" variant="ghost" onClick={resetFilters}>
+              <X size={14} /> Clear filters
             </Button>
           )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <SegmentedControl
-            label="Lifecycle stage"
-            value={lifecycle}
-            onValueChange={setLifecycle}
-            options={[
-              { value: "all", label: "All" },
-              { value: "Accelerating", label: "Accelerating" },
-              { value: "Emerging", label: "Emerging" },
-              { value: "Established", label: "Established" },
-              { value: "Declining", label: "Declining" },
-            ]}
-          />
-          <span className="font-mono text-xs tabular-nums text-ink-muted">
-            {items.length} {items.length === 1 ? "topic" : "topics"}
-          </span>
-        </div>
-      </div>
-
-      {error && <ErrorBanner message={error} onRetry={loadTrends} />}
-
-      {loading && items.length === 0 ? (
-        <LoadingRows rows={8} label="Loading trend rankings" />
-      ) : items.length === 0 ? (
-        <EmptyState
-          title="No matching topics"
-          description="Broaden your search term or clear active stage, platform, and origin filters."
-          action={
-            <Button variant="secondary" size="sm" onClick={resetFilters}>
-              Reset filters
-            </Button>
-          }
-        />
-      ) : view === "table" ? (
-        <div
-          tabIndex={0}
-          role="region"
-          aria-label="Trend discovery ranking table"
-          className="table-scroll"
-        >
-          <table className="w-full min-w-[980px] border-collapse text-left text-xs">
-            <caption className="sr-only">
-              Sortable comparison table of clustered trends
-            </caption>
-            <thead>
-              <tr className="border-b border-line text-xs font-medium text-ink-muted">
-                <th scope="col" className="w-8 py-2.5 pr-2 font-medium">
-                  #
-                </th>
-                <th scope="col" className="py-2.5 pr-4 font-medium">
-                  Topic
-                </th>
-                <th scope="col" className="py-2.5 pr-4 font-medium">
-                  Stage
-                </th>
-                <SortHeader
-                  label="Score"
-                  column="score"
-                  activeSort={sort}
-                  dir={dir}
-                  onSort={handleSort}
-                  align="left"
-                />
-                <SortHeader
-                  label="Velocity"
-                  column="growth"
-                  activeSort={sort}
-                  dir={dir}
-                  onSort={handleSort}
-                />
-                <SortHeader
-                  label="Accel."
-                  column="acceleration"
-                  activeSort={sort}
-                  dir={dir}
-                  onSort={handleSort}
-                />
-                <SortHeader
-                  label="Eng. shift"
-                  column="engagement"
-                  activeSort={sort}
-                  dir={dir}
-                  onSort={handleSort}
-                />
-                <SortHeader
-                  label="Novelty"
-                  column="novelty"
-                  activeSort={sort}
-                  dir={dir}
-                  onSort={handleSort}
-                />
-                <SortHeader
-                  label="Confidence"
-                  column="confidence"
-                  activeSort={sort}
-                  dir={dir}
-                  onSort={handleSort}
-                />
-                <SortHeader
-                  label="Volume"
-                  column="mentions"
-                  activeSort={sort}
-                  dir={dir}
-                  onSort={handleSort}
-                />
-                <th scope="col" className="py-2.5 pr-4 font-medium">
-                  Sources
-                </th>
-                <th scope="col" className="py-2.5 pr-4 font-medium">
-                  Origin
-                </th>
-                <th scope="col" className="py-2.5 text-right font-medium">
-                  {range === "all" ? "Full" : range}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line-subtle">
-              {items.map((topic, index) => (
-                <tr
-                  key={topic.id}
-                  className="group transition-colors hover:bg-surface"
-                >
-                  <td className="py-3.5 pr-2 font-mono tabular-nums text-ink-muted">
-                    {index + 1}
-                  </td>
-                  <th scope="row" className="max-w-[260px] py-3.5 pr-4 font-normal">
-                    <Link href={`/trends/${topic.id}`} className="block space-y-0.5">
-                      <span className="inline-flex items-center gap-1 font-medium text-ink group-hover:text-signal">
-                        <span>{topic.name}</span>
-                        <ArrowUpRight
-                          className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                          strokeWidth={1.6}
-                          aria-hidden="true"
-                        />
-                      </span>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-muted">
-                        <span>{topic.category}</span>
-                        {topic.keywords.slice(0, 2).map((kw) => (
-                          <span key={kw.term} className="truncate">
-                            · {kw.term}
-                          </span>
-                        ))}
-                        <QualityNotes flags={topic.breakdown.flags} />
-                      </div>
-                    </Link>
-                  </th>
-                  <td className="py-3.5 pr-4">
-                    <LifecycleIndicator stage={topic.lifecycle} />
-                  </td>
-                  <td className="py-3.5 pr-4">
-                    <ScoreMeter score={topic.trendScore} stage={topic.lifecycle} />
-                  </td>
-                  <td className="py-3.5 pr-4 text-right">
-                    <MetricDelta value={topic.growthVelocity} unit="pct" />
-                  </td>
-                  <td className="py-3.5 pr-4 text-right">
-                    <MetricDelta value={topic.growthAcceleration} unit="pts" showIcon={false} />
-                  </td>
-                  <td className="py-3.5 pr-4 text-right">
-                    <MetricDelta value={topic.engagementVelocity} unit="pct" showIcon={false} />
-                  </td>
-                  <td className="whitespace-nowrap py-3.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
-                    {Math.round(topic.topicNovelty)}
-                  </td>
-                  <td className="whitespace-nowrap py-3.5 pr-4 text-right font-mono tabular-nums text-ink-secondary">
-                    {Math.round(topic.confidence)}%
-                  </td>
-                  <td className="whitespace-nowrap py-3.5 pr-4 text-right font-mono tabular-nums text-ink-muted">
-                    <span className="text-ink-secondary">{topic.recentMentions}</span>
-                    {" / "}
-                    {formatCompact(topic.mentionCount)}
-                  </td>
-                  <td className="py-3.5 pr-4">
-                    <PlatformCoverage platforms={topic.platforms} />
-                  </td>
-                  <td className="py-3.5 pr-4">
-                    <OriginCompactTag origins={topic.origins} />
-                  </td>
-                  <td className="py-3.5">
-                    <div className="flex justify-end">
-                      <Sparkline
-                        values={topic.timeseries.map((p) => p.mentions)}
-                        stage={topic.lifecycle}
-                        width={76}
-                        height={22}
-                        label={`${topic.name} trend sparkline`}
-                      />
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {items.map((topic, index) => (
-            <Link
+          {origin !== "all" || platform !== "all" ? (
+            <span>Metrics include all posts in matching topics.</span>
+          ) : null}
+          {selected.map((topic) => (
+            <button
               key={topic.id}
-              href={`/trends/${topic.id}`}
-              className="group flex flex-col justify-between gap-4 rounded-[10px] border border-line bg-surface p-5 transition-colors hover:border-line-strong hover:bg-surface-hover"
+              onClick={() => toggle(topic.id)}
+              aria-label={`Remove ${topic.name} from comparison`}
+              className="inline-flex items-center gap-2 rounded-md border border-line bg-surface px-2.5 py-1.5 hover:text-ink"
             >
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                    <span className="font-mono tabular-nums">#{index + 1}</span>
-                    <LifecycleIndicator stage={topic.lifecycle} />
-                    <span>· {topic.category}</span>
-                  </div>
-                  <h2 className="text-[15px] font-medium text-ink group-hover:text-signal">
-                    {topic.name}
-                  </h2>
-                  <QualityNotes flags={topic.breakdown.flags} />
-                </div>
-                <div className="shrink-0 text-right">
-                  <span className="font-mono text-2xl font-medium tabular-nums text-ink">
-                    {formatScore(topic.trendScore)}
-                  </span>
-                  <p className="font-mono text-[11px] tabular-nums text-ink-muted">
-                    {Math.round(topic.confidence)}% conf
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-end justify-between gap-4 border-t border-line-subtle pt-3">
-                <dl className="grid grid-cols-3 gap-x-5 gap-y-1 text-xs">
-                  <div>
-                    <dt className="text-ink-muted">Velocity</dt>
-                    <dd>
-                      <MetricDelta value={topic.growthVelocity} unit="pct" />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-ink-muted">Accel.</dt>
-                    <dd>
-                      <MetricDelta
-                        value={topic.growthAcceleration}
-                        unit="pts"
-                        showIcon={false}
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-ink-muted">Volume</dt>
-                    <dd className="font-mono tabular-nums text-ink-secondary">
-                      {topic.recentMentions} / {topic.mentionCount}
-                    </dd>
-                  </div>
-                </dl>
-
-                <Sparkline
-                  values={topic.timeseries.map((p) => p.mentions)}
-                  stage={topic.lifecycle}
-                  width={108}
-                  height={32}
-                  label={`${topic.name} trend sparkline`}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
-                <span>
-                  {topic.platforms.map((p) => platformLabel(p.platform)).join(", ")}
-                </span>
-                <OriginCompactTag origins={topic.origins} />
-              </div>
-            </Link>
+              {topic.name} <X size={13} />
+            </button>
           ))}
+          {selected.length === 1 && "Select another topic to compare."}
+          {selected.length === maxSelected && "Four topics selected."}
         </div>
       )}
+
+      {showComparison && <Comparison topics={selected} days={days} onClose={() => setComparing(false)} />}
+
+      <section className={`panel ${styles.results}`} aria-label="Research results">
+        <div className={styles.tabs} role="group" aria-label="Lifecycle stage">
+          {stages.map((value) => (
+            <button key={value} onClick={() => setLifecycle(value)} aria-pressed={value === lifecycle}>
+              {value !== "all" && (
+                <span className="size-1.5 rounded-full" style={{ background: STAGE_COLORS[value] }} />
+              )}
+              {value === "all" ? "All topics" : value}
+              <span className={styles.count}>
+                {matching.filter((t) => value === "all" || t.lifecycle === value).length}
+              </span>
+            </button>
+          ))}
+        </div>
+        {error ? (
+          <div className="p-4">
+            <ErrorBanner message={error} onRetry={reload} />
+          </div>
+        ) : !data ? (
+          <div className="px-4">
+            <LoadingRows rows={8} label="Loading trend rankings" />
+          </div>
+        ) : !items.length ? (
+          <div className="p-4">
+            <EmptyState
+              title="No matching topics"
+              description="Try a different keyword or broaden the platform, origin and stage filters."
+              action={
+                <Button variant="secondary" size="sm" onClick={resetFilters}>
+                  Reset filters
+                </Button>
+              }
+            />
+          </div>
+        ) : view === "table" ? (
+          <div role="region" aria-label="Trend discovery ranking table" className="table-scroll" tabIndex={0}>
+            <table className={styles.rankings}>
+              <caption className="sr-only">
+                Topics ordered by {columns[sort]}. Volume shows total mentions. Expand a row for additional
+                metrics.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="w-10">
+                    <span className="sr-only">Compare</span>
+                  </th>
+                  <th scope="col" className="w-8">
+                    #
+                  </th>
+                  <th scope="col">Topic</th>
+                  {sortHeader("trendScore", "left")}
+                  <th scope="col">Trend · {days}d</th>
+                  {sortHeader(changeMetric)}
+                  {sortHeader("confidence")}
+                  {sortHeader("mentionCount")}
+                  <th scope="col" className={styles.stage}>
+                    Lifecycle
+                  </th>
+                  <th scope="col" className={styles.origin}>
+                    Origin
+                  </th>
+                  <th scope="col" className="w-10">
+                    <span className="sr-only">More metrics</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((topic, i) => (
+                  <Fragment key={topic.id}>
+                    <tr data-selected={selection.includes(topic.id)}>
+                      <td>{checkbox(topic)}</td>
+                      <td className="text-ink-muted">{i + 1}</td>
+                      <th scope="row" className={styles.topic}>
+                        {topicName(topic)}
+                      </th>
+                      <td>
+                        <ScoreMeter score={topic.trendScore} stage={topic.lifecycle} />
+                      </td>
+                      <td>{trajectory(topic, 100)}</td>
+                      <td data-metric={columns[changeMetric]} className="text-right">
+                        {changeMetric === "topicNovelty" ? (
+                          topic.topicNovelty.toFixed(1)
+                        ) : (
+                          <MetricDelta
+                            value={topic[changeMetric]}
+                            unit={changeMetric === "growthAcceleration" ? "pts" : "pct"}
+                          />
+                        )}
+                      </td>
+                      <td className="text-right">{topic.confidence.toFixed(1)}%</td>
+                      <td className="text-right">{formatCompact(topic.mentionCount)}</td>
+                      <td className={styles.stage}>
+                        <LifecycleIndicator stage={topic.lifecycle} />
+                      </td>
+                      <td className={styles.origin}>
+                        <OriginCompactTag origins={topic.origins} />
+                      </td>
+                      <td>
+                        <button
+                          className="flex size-7 items-center justify-center rounded-md text-ink-muted hover:bg-raised hover:text-ink"
+                          aria-label={`More metrics for ${topic.name}`}
+                          aria-expanded={expanded === topic.id}
+                          onClick={() => setExpanded(expanded === topic.id ? null : topic.id)}
+                        >
+                          <ChevronDown size={16} className={expanded === topic.id ? "rotate-180" : ""} />
+                        </button>
+                      </td>
+                    </tr>
+                    {expanded === topic.id && (
+                      <tr>
+                        <td colSpan={11} className="bg-canvas">
+                          <TopicFacts topic={topic} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className={styles.cards}>
+            {items.map((topic, index) => (
+              <article key={topic.id} data-selected={selection.includes(topic.id)}>
+                <header className="flex items-center justify-between gap-2">
+                  {topicName(topic)}
+                  {checkbox(topic)}
+                </header>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                  #{index + 1} <LifecycleIndicator stage={topic.lifecycle} />
+                  <span className="ml-auto">
+                    <OriginCompactTag origins={topic.origins} />
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <ScoreMeter score={topic.trendScore} stage={topic.lifecycle} />
+                  {trajectory(topic, 140)}
+                </div>
+                <dl className="flex flex-wrap justify-between gap-3 border-t border-line pt-3 text-xs">
+                  <div>
+                    <dt>Velocity</dt>
+                    <dd>
+                      <MetricDelta value={topic.growthVelocity} />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Confidence</dt>
+                    <dd>{topic.confidence.toFixed(1)}%</dd>
+                  </div>
+                  <div>
+                    <dt>Volume</dt>
+                    <dd>{topic.mentionCount}</dd>
+                  </div>
+                </dl>
+                <details>
+                  <summary className="cursor-pointer text-xs text-ink-secondary hover:text-signal">
+                    More metrics
+                  </summary>
+                  <TopicFacts topic={topic} />
+                </details>
+              </article>
+            ))}
+          </div>
+        )}
+        {data && items.length > 0 && (
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3.5 text-xs text-ink-muted">
+            <span role="status">
+              Showing {items.length} of {all.length} topics
+            </span>
+            <span>Trend lines show daily mentions. Volume counts all mentions.</span>
+          </footer>
+        )}
+      </section>
     </div>
   );
 }

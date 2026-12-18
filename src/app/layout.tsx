@@ -1,27 +1,25 @@
 import type { Metadata, Viewport } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import "@/components/arc/foundation.css";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 import { MotionProvider } from "@/components/MotionProvider";
 
-const plexSans = IBM_Plex_Sans({
+const geistSans = Geist({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-plex-sans",
+  variable: "--font-geist-sans",
   display: "swap",
 });
 
-const plexMono = IBM_Plex_Mono({
+const geistMono = Geist_Mono({
   subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-plex-mono",
+  variable: "--font-geist-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: {
-    default: "TrendRadar — Emerging Trend Intelligence",
+    default: "TrendRadar — Signal Intelligence",
     template: "%s · TrendRadar",
   },
   description:
@@ -30,7 +28,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   colorScheme: "dark",
-  themeColor: "#0b0d0f",
+  themeColor: "#0c0e12",
 };
 
 export default function RootLayout({
@@ -39,11 +37,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      data-theme="dark"
-      className={`${plexSans.variable} ${plexMono.variable}`}
-    >
+    <html lang="en" data-theme="dark" className={`${geistSans.variable} ${geistMono.variable}`}>
       <body className="bg-canvas font-sans text-ink antialiased">
         <MotionProvider>
           <AppShell>{children}</AppShell>

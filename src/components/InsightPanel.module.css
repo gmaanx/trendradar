@@ -1,0 +1,64 @@
+.brief {
+  overflow-wrap: anywhere;
+}
+.thesis {
+  margin-top: 20px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 14px;
+}
+.thesis h3 {
+  font-weight: 530;
+  letter-spacing: -0.03em;
+  font-size: clamp(21px, 1.75vw, 29px);
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.thesis h4 {
+  font-size: 15px;
+  font-weight: 560;
+  margin-bottom: -8px;
+}
+.thesis p,
+.recommendation p {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.68;
+  max-width: 79ch;
+  text-wrap: pretty;
+}
+.analysis {
+  margin: 24px 0 16px;
+}
+.analysis [role="tabpanel"] {
+  margin-top: 5px;
+}
+.recommendation {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding-block: 12px;
+}
+.recommendation::before {
+  content: "";
+  width: 5px;
+  flex: none;
+  height: 5px;
+  background: var(--accent);
+  border-radius: 50%;
+  align-self: flex-start;
+  margin-top: 9px;
+}
+@media (max-width: 550px) {
+  .thesis {
+    gap: 16px;
+  }
+  .analysis [role="tab"] {
+    padding-inline: 6px;
+  }
+  .thesis p,
+  .recommendation p {
+    font-size: 13px;
+  }
+}

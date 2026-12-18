@@ -9,7 +9,7 @@ export default function NotFound() {
         The requested view or trend cluster does not exist in the current TrendRadar index.
       </p>
       <Link
-        href="/"
+        href="/overview"
         className="mt-4 inline-flex h-8 items-center rounded-[8px] border border-line bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-line-strong hover:bg-muted-fill"
       >
         Return to overview

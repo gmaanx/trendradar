@@ -1,0 +1,238 @@
+.dossier {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.dossier section[id] {
+  scroll-margin-top: 80px;
+}
+.icon > span {
+  width: 50px;
+  height: 50px;
+  border-radius: 12px;
+}
+.icon svg {
+  width: 24px;
+  height: 24px;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding-block: 18px;
+}
+.metrics > div {
+  padding-inline: clamp(14px, 1.7cqw, 32px);
+}
+.metrics > div + div {
+  border-left: 1px solid var(--border);
+}
+.metrics dt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.metrics dd:first-of-type {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 550;
+  margin: 4px 0;
+  letter-spacing: -0.02em;
+}
+.metrics dd:first-of-type > span:not(:only-child) {
+  letter-spacing: 0;
+}
+.metrics dd:last-of-type {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(306px, 30%);
+  gap: 20px;
+}
+.scale {
+  display: grid;
+  grid-template-columns: repeat(40, minmax(0, 1fr));
+  gap: 3px;
+  margin: 12px 0 14px;
+}
+.scale span {
+  border-radius: 2px;
+  height: 23px;
+}
+.quality div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+}
+.quality dt {
+  color: var(--text-muted);
+}
+.quality div:last-child {
+  padding-bottom: 0;
+}
+.factors {
+  width: 100%;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: right;
+}
+.factors th {
+  font-weight: 500;
+}
+.factors td,
+.factors th {
+  padding: 12px 10px;
+  border-top: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+.factors tr > :first-child {
+  text-align: left;
+  padding-left: 20px;
+}
+.factors tr > :last-child {
+  padding-right: 20px;
+}
+.factors thead th {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+.factors tbody th {
+  color: var(--foreground);
+}
+.explain summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.explain[open] summary {
+  margin-bottom: 12px;
+}
+.explain[open] svg {
+  transform: rotate(180deg);
+}
+.source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 28%);
+  gap: 32px;
+  align-items: center;
+  padding-block: 20px;
+}
+@container (max-width: 968px) {
+  .split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .split > :first-child,
+  .split > :nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .split > :nth-child(2) {
+    grid-row: 3;
+  }
+  .metrics > div {
+    padding-inline: 11px;
+  }
+  .metrics dt {
+    font-size: 12px;
+  }
+  .metrics dd:first-of-type {
+    font-size: 20px;
+  }
+  .source {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+}
+@container (max-width: 635px) {
+  .metrics {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 14px;
+  }
+  .metrics > :first-child {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  .metrics > div:first-child > dd:last-of-type {
+    display: none;
+  }
+  .metrics > div:nth-child(even) {
+    border-left: 0;
+  }
+  .metrics dd:first-of-type {
+    font-size: 20px;
+  }
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .split > :nth-child(2) {
+    grid-row: auto;
+  }
+  .icon > span {
+    width: 36px;
+    height: 36px;
+  }
+  .icon svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+@container (max-width: 530px) {
+  .factors,
+  .factors tbody {
+    display: block;
+  }
+  .factors thead {
+    display: none;
+  }
+  .factors tr {
+    display: grid;
+    grid-template-columns: 1fr 0.65fr minmax(104px, 1fr);
+    padding: 12px 16px;
+    border-top: 1px solid var(--border-subtle);
+    text-align: left;
+    row-gap: 6px;
+    align-items: center;
+  }
+  .factors tr > :is(td, th):nth-child(n) {
+    padding: 0;
+    border-top: none;
+  }
+  .factors tr > :first-child {
+    grid-column: 1 / 3;
+    white-space: normal;
+  }
+  .factors td:last-child {
+    grid-area: 1 / 3;
+    justify-self: end;
+  }
+  .factors td:last-child::after {
+    content: " pts";
+  }
+  .factors td:nth-child(2)::before {
+    content: "Raw";
+  }
+  .factors td:nth-child(3)::before {
+    content: "Weight";
+  }
+  .factors td:nth-child(4)::before {
+    content: "Normalized";
+    text-align: right;
+  }
+  .factors td::before {
+    display: block;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+}
